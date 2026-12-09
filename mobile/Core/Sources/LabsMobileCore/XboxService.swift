@@ -62,18 +62,7 @@ public struct XboxService {
         let root = try JSON.object(data)
         guard let profile = (root["profileUsers"] as? [[String: Any]])?.first else { throw LabsError.message("Xbox did not return an account.") }
         let xuid = try JSON.requiredID(profile, "id")
-        var settings = profile["settings"] as? [[String: Any]] ?? []
-        // The combined settings request can come back without the legacy
-        // 360 tile entries; ask for those two on their own before
-        // concluding the profile has no tile set.
-        if !settings.contains(where: { JSON.string($0["id"]) == "Xbox360Gamerpic" }) {
-            if let retryData = try? await request("https://profile.xboxlive.com/users/me/profile/settings?settings=Xbox360Gamerpic,PublicGamerpic", authorization: auth),
-               let retryRoot = try? JSON.object(retryData),
-               let retryProfile = (retryRoot["profileUsers"] as? [[String: Any]])?.first,
-               let retrySettings = retryProfile["settings"] as? [[String: Any]] {
-                for entry in retrySettings where !settings.contains(where: { JSON.string($0["id"]) == JSON.string(entry["id"]) }) { settings.append(entry) }
-            }
-        }
+        let settings = profile["settings"] as? [[String: Any]] ?? []
         let name = settings.first { JSON.string($0["id"]) == "Gamertag" }.map { JSON.string($0["value"]) } ?? "Xbox account"
         var account = Account(authorization: auth, xuid: xuid, gamertag: name)
         let rawPic = settings.first { JSON.string($0["id"]) == "GameDisplayPicRaw" }.flatMap { Artwork.resolve($0["value"]) }
