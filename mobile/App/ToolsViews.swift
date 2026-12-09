@@ -107,26 +107,75 @@ struct StoreConverterView: View {
 
 struct LFGView: View {
     @EnvironmentObject var m: MobileModel
-    @State private var scid = ""
+    @State private var games: [TitleListEntry] = []
+    @State private var gamesLoaded = false
+    @State private var gameQuery = ""
+    @State private var selected: TitleListEntry?
+    @State private var manualSCID = ""
     @State private var postText = ""
     @State private var posts: [LFGPost] = []
     @State private var mine: [LFGPost] = []
     @State private var status = ""
     @State private var working = false
+    private var effectiveSCID: String {
+        let manual = manualSCID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return manual.isEmpty ? (selected?.serviceConfigID ?? "") : manual
+    }
+    private var filteredGames: [TitleListEntry] {
+        let all = games.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let q = gameQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return Array(all.prefix(12)) }
+        return Array(all.filter { $0.name.localizedCaseInsensitiveContains(q) }.prefix(12))
+    }
     var body: some View {
         Form {
             Section("Game") {
-                TextField("Game SCID (UUID)", text: $scid).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Text("Every game has its own SCID. Use the SCID of the game you want to post for — it is the service config ID shown for the title in the catalogue data.").font(.caption2).foregroundStyle(.secondary)
+                if !gamesLoaded {
+                    Button("Load my games") {
+                        working = true
+                        Task {
+                            if let found = await m.runTool({ account, api in try await TitleListExtractor(service: api).titles(xuid: account.xuid, account: account) }) {
+                                games = found.filter { !$0.serviceConfigID.isEmpty }
+                                gamesLoaded = true
+                                status = games.isEmpty ? "None of your games came back with an SCID, so there is nothing to pick — use the manual SCID below." : ""
+                            }
+                            working = false
+                        }
+                    }.disabled(working || m.account == nil)
+                    Text("Pick the game from your own title history — its SCID fills in automatically, no UUID to hunt down.").font(.caption2).foregroundStyle(.secondary)
+                } else {
+                    TextField("Search your games", text: $gameQuery).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    ForEach(filteredGames) { game in
+                        Button {
+                            selected = game
+                        } label: {
+                            HStack {
+                                Text(game.name.isEmpty ? "(unnamed)" : game.name).foregroundStyle(.primary)
+                                Spacer()
+                                if selected?.titleID == game.titleID { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                    if let selected {
+                        Text("Posting for \(selected.name.isEmpty ? "the selected game" : selected.name).").font(.caption2).foregroundStyle(.secondary)
+                    } else {
+                        Text("Tap a game to select it.").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                DisclosureGroup("Enter a SCID manually") {
+                    TextField("Game SCID (UUID)", text: $manualSCID).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Text("Only needed for a game that is not in your title history. When filled in, it overrides the picker.").font(.caption2).foregroundStyle(.secondary)
+                }
             }.listRowBackground(LabsGlassSurface())
             Section("Find posts") {
                 Button("Search LFG posts") {
                     working = true
                     Task {
-                        if let found = await m.runTool({ account, api in try await LFGService(service: api).search(scid: scid, account: account) }) { posts = found; status = found.isEmpty ? "No posts found for that game right now." : "" }
+                        let target = effectiveSCID
+                        if let found = await m.runTool({ account, api in try await LFGService(service: api).search(scid: target, account: account) }) { posts = found; status = found.isEmpty ? "No posts found for that game right now." : "" }
                         working = false
                     }
-                }.disabled(scid.isEmpty || working || m.account == nil)
+                }.disabled(effectiveSCID.isEmpty || working || m.account == nil)
             }.listRowBackground(LabsGlassSurface())
             if !posts.isEmpty {
                 Section("Posts (\(posts.count))") {
@@ -143,10 +192,11 @@ struct LFGView: View {
                 Button("Post it") {
                     working = true
                     Task {
-                        if let created = await m.runTool({ account, api in try await LFGService(service: api).create(scid: scid, description: postText, account: account) }) { mine.append(created); postText = ""; status = "Posted. It is listed under Your posts below." }
+                        let target = effectiveSCID
+                        if let created = await m.runTool({ account, api in try await LFGService(service: api).create(scid: target, description: postText, account: account) }) { mine.append(created); postText = ""; status = "Posted. It is listed under Your posts below." }
                         working = false
                     }
-                }.disabled(scid.isEmpty || postText.isEmpty || working || m.account == nil)
+                }.disabled(effectiveSCID.isEmpty || postText.isEmpty || working || m.account == nil)
                 Text("Xbox limits search-handle writes to about 20 per 5 minutes — posting and deleting both count.").font(.caption2).foregroundStyle(.secondary)
             }.listRowBackground(LabsGlassSurface())
             if !mine.isEmpty {
