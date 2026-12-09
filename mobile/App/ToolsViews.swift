@@ -107,26 +107,75 @@ struct StoreConverterView: View {
 
 struct LFGView: View {
     @EnvironmentObject var m: MobileModel
-    @State private var scid = ""
+    @State private var games: [TitleListEntry] = []
+    @State private var gamesLoaded = false
+    @State private var gameQuery = ""
+    @State private var selected: TitleListEntry?
+    @State private var manualSCID = ""
     @State private var postText = ""
     @State private var posts: [LFGPost] = []
     @State private var mine: [LFGPost] = []
     @State private var status = ""
     @State private var working = false
+    private var effectiveSCID: String {
+        let manual = manualSCID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return manual.isEmpty ? (selected?.serviceConfigID ?? "") : manual
+    }
+    private var filteredGames: [TitleListEntry] {
+        let all = games.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let q = gameQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return Array(all.prefix(12)) }
+        return Array(all.filter { $0.name.localizedCaseInsensitiveContains(q) }.prefix(12))
+    }
     var body: some View {
         Form {
             Section("Game") {
-                TextField("Game SCID (UUID)", text: $scid).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Text("Every game has its own SCID. Use the SCID of the game you want to post for — it is the service config ID shown for the title in the catalogue data.").font(.caption2).foregroundStyle(.secondary)
+                if !gamesLoaded {
+                    Button("Load my games") {
+                        working = true
+                        Task {
+                            if let found = await m.runTool({ account, api in try await TitleListExtractor(service: api).titles(xuid: account.xuid, account: account) }) {
+                                games = found.filter { !$0.serviceConfigID.isEmpty }
+                                gamesLoaded = true
+                                status = games.isEmpty ? "None of your games came back with an SCID, so there is nothing to pick — use the manual SCID below." : ""
+                            }
+                            working = false
+                        }
+                    }.disabled(working || m.account == nil)
+                    Text("Pick the game from your own title history — its SCID fills in automatically, no UUID to hunt down.").font(.caption2).foregroundStyle(.secondary)
+                } else {
+                    TextField("Search your games", text: $gameQuery).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    ForEach(filteredGames) { game in
+                        Button {
+                            selected = game
+                        } label: {
+                            HStack {
+                                Text(game.name.isEmpty ? "(unnamed)" : game.name).foregroundStyle(.primary)
+                                Spacer()
+                                if selected?.titleID == game.titleID { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                    if let selected {
+                        Text("Posting for \(selected.name.isEmpty ? "the selected game" : selected.name).").font(.caption2).foregroundStyle(.secondary)
+                    } else {
+                        Text("Tap a game to select it.").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                DisclosureGroup("Enter a SCID manually") {
+                    TextField("Game SCID (UUID)", text: $manualSCID).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Text("Only needed for a game that is not in your title history. When filled in, it overrides the picker.").font(.caption2).foregroundStyle(.secondary)
+                }
             }.listRowBackground(LabsGlassSurface())
             Section("Find posts") {
                 Button("Search LFG posts") {
                     working = true
                     Task {
-                        if let found = await m.runTool({ account, api in try await LFGService(service: api).search(scid: scid, account: account) }) { posts = found; status = found.isEmpty ? "No posts found for that game right now." : "" }
+                        let target = effectiveSCID
+                        if let found = await m.runTool({ account, api in try await LFGService(service: api).search(scid: target, account: account) }) { posts = found; status = found.isEmpty ? "No posts found for that game right now." : "" }
                         working = false
                     }
-                }.disabled(scid.isEmpty || working || m.account == nil)
+                }.disabled(effectiveSCID.isEmpty || working || m.account == nil)
             }.listRowBackground(LabsGlassSurface())
             if !posts.isEmpty {
                 Section("Posts (\(posts.count))") {
@@ -143,10 +192,11 @@ struct LFGView: View {
                 Button("Post it") {
                     working = true
                     Task {
-                        if let created = await m.runTool({ account, api in try await LFGService(service: api).create(scid: scid, description: postText, account: account) }) { mine.append(created); postText = ""; status = "Posted. It is listed under Your posts below." }
+                        let target = effectiveSCID
+                        if let created = await m.runTool({ account, api in try await LFGService(service: api).create(scid: target, description: postText, account: account) }) { mine.append(created); postText = ""; status = "Posted. It is listed under Your posts below." }
                         working = false
                     }
-                }.disabled(scid.isEmpty || postText.isEmpty || working || m.account == nil)
+                }.disabled(effectiveSCID.isEmpty || postText.isEmpty || working || m.account == nil)
                 Text("Xbox limits search-handle writes to about 20 per 5 minutes — posting and deleting both count.").font(.caption2).foregroundStyle(.secondary)
             }.listRowBackground(LabsGlassSurface())
             if !mine.isEmpty {
@@ -268,87 +318,5 @@ struct TitleListExtractorView: View {
                 }.listRowBackground(LabsGlassSurface())
             }
         }.navigationTitle("Title ID List").navigationBarTitleDisplayMode(.inline).labsPage()
-    }
-}
-struct FeedCleanupView: View {
-    @EnvironmentObject var m: MobileModel
-    @State private var posts: [FeedPost] = []
-    @State private var confirmAll = false
-    @State private var status = ""
-    @State private var working = false
-    var body: some View {
-        Form {
-            Section {
-                Text("Your posts and comments only — the unlock and clip stories Xbox generates can't be deleted, by anyone, in any tool. The delete call used here follows the best-documented shape available and is unverified; if Xbox refuses it, nothing is deleted and the refusal is shown.").font(.caption).foregroundStyle(.secondary)
-            }.listRowBackground(LabsGlassSurface())
-            Section("Your feed posts") {
-                Button("Load my posts") {
-                    working = true
-                    Task {
-                        if let found = await m.runTool({ account, api in try await FeedCleanup(service: api).ownPosts(account: account) }) { posts = found; status = found.isEmpty ? "No deletable posts were listed." : "" }
-                        working = false
-                    }
-                }.disabled(working || m.account == nil)
-                ForEach(posts) { post in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(post.text.isEmpty ? "(no text)" : post.text).font(.body)
-                            if !post.postedAt.isEmpty { Text(post.postedAt).font(.caption2).foregroundStyle(.secondary) }
-                        }
-                        Spacer()
-                        Button("Delete", role: .destructive) {
-                            working = true
-                            Task {
-                                let target = post
-                                _ = await m.runTool { account, api in try await FeedCleanup(service: api).deletePost(target, account: account); return true }
-                                posts.removeAll { $0.postID == target.postID }
-                                working = false
-                            }
-                        }.disabled(working || m.account == nil)
-                    }
-                }
-                if !posts.isEmpty {
-                    Button("Delete all \(posts.count) listed posts", role: .destructive) { confirmAll = true }.disabled(working || m.account == nil)
-                }
-            }.listRowBackground(LabsGlassSurface())
-            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) }.listRowBackground(LabsGlassSurface()) }
-        }.navigationTitle("Feed Cleanup").navigationBarTitleDisplayMode(.inline).labsPage()
-        .confirmationDialog("Delete all listed posts?", isPresented: $confirmAll, titleVisibility: .visible) {
-            Button("Delete all", role: .destructive) {
-                working = true
-                Task {
-                    if let deleted = await m.runTool({ account, api in try await FeedCleanup(service: api).deleteAllOwn(account: account) }) { status = "Deleted \(deleted) posts."; posts = [] }
-                    working = false
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("This deletes every post listed above from your feed. It cannot be undone.") }
-    }
-}
-
-struct PresenceExperimentView: View {
-    @EnvironmentObject var m: MobileModel
-    @State private var titleID = ""
-    @State private var status = ""
-    @State private var working = false
-    var body: some View {
-        Form {
-            Section {
-                Text("Experimental. The app's normal spoofing route (presence heartbeat) refuses this token class — only first-party Xbox components may call it. This page tries the other documented presence write, on userpresence, which has never been tested from the mobile token. It may refuse in exactly the same way; whatever Xbox answers is what gets shown here.").font(.caption).foregroundStyle(.secondary)
-            }.listRowBackground(LabsGlassSurface())
-            Section("Appear in a title") {
-                TextField("Title ID (decimal)", text: $titleID).keyboardType(.numberPad).autocorrectionDisabled()
-                Button("Set current title (experimental)") {
-                    working = true
-                    Task {
-                        let target = titleID
-                        let sent = await m.runTool { account, api in try await PresenceExperiment(service: api).setCurrentTitle(target, account: account); return true }
-                        status = sent == true ? "Xbox accepted the write. Check your profile from another account to see whether it actually shows — acceptance here is not proof the spoof is visible." : "Xbox refused or the request failed — see the error above. That is the expected outcome if this endpoint gates on the same platform identity as the heartbeat."
-                        working = false
-                    }
-                }.disabled(titleID.isEmpty || working || m.account == nil)
-            }.listRowBackground(LabsGlassSurface())
-            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) }.listRowBackground(LabsGlassSurface()) }
-        }.navigationTitle("Presence (Experimental)").navigationBarTitleDisplayMode(.inline).labsPage()
     }
 }

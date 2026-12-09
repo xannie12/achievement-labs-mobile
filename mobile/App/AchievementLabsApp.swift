@@ -390,7 +390,6 @@ struct SettingsView: View {
             }.navigationTitle("Settings").navigationBarTitleDisplayMode(.inline).labsPage()
             .toolbar {
                 Button { Task { await m.refreshGames() } } label: { Image(systemName: "arrow.clockwise") }.disabled(m.account == nil || m.busy || m.running || m.presenceRunning).accessibilityLabel("Refresh profile")
-                Button { pcSync = true } label: { Label("Scan QR",systemImage:"qrcode.viewfinder") }.disabled(m.busy || m.running || m.presenceRunning)
             }
             .sheet(isPresented:$pcSync) { PCSyncView(startScanning:true) }
             .sheet(item:$embeddedLogin) { page in
@@ -471,8 +470,8 @@ struct SettingsView: View {
                     NavigationLink("Looking for Group") { LFGView() }
                     NavigationLink("Delete all friends") { SocialCleanupView() }
                     NavigationLink("Title ID list extractor") { TitleListExtractorView() }
-                    NavigationLink("Feed cleanup") { FeedCleanupView() }
-                    NavigationLink("Presence write (experimental)") { PresenceExperimentView() }
+
+
                 }.listRowBackground(LabsGlassSurface())
     }
     @ViewBuilder private var librarySettings: some View {
