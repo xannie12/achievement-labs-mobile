@@ -354,6 +354,7 @@ struct SettingsView: View {
     @EnvironmentObject var m: MobileModel
     @State private var authorization = ""
     @State private var eventToken = ""
+    @State private var gamerpicURL = ""
     @State private var reveal = false
     @State private var pcSync = false
     @State private var category: SettingsCategory = SettingsCategory.previewDefault
@@ -365,6 +366,7 @@ struct SettingsView: View {
                 }.pickerStyle(.menu).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal).padding(.vertical,8)
                 Form {
                     if category == .account { accountSettings }
+                    if category == .gamerpic { gamerpicSettings }
                     SyncSettings(category:category)
                     if category == .library { librarySettings }
                     if category == .app { appSettings }
@@ -428,6 +430,20 @@ struct SettingsView: View {
                     Button("Test & save mobile event token") { Task { await m.testMobileEventToken() } }.disabled(m.account == nil || m.busy || m.refreshingSignIn || m.running || m.presenceRunning)
                     Text(m.eventTokenProbeStatus.isEmpty ? "Experimental: uses this device’s Xbox iOS browser sign-in. Requests token issuance only; no achievement events. An existing token is retained on failure." : m.eventTokenProbeStatus).font(.caption).foregroundStyle(.secondary)
                     Text("Stored in the iOS Keychain for this device. Changing accounts clears the previous account's event token from the active session. Retrieval from other apps is not available.").font(.caption).foregroundStyle(.secondary)
+                }.listRowBackground(LabsGlassSurface())
+    }
+    @ViewBuilder private var gamerpicSettings: some View {
+                Section("Current picture") {
+                    HStack(spacing: 12) { GameArt(url: m.account?.gamerpic ?? "", size: 64).clipShape(Circle()); VStack(alignment: .leading, spacing: 2) { Text(m.account?.gamertag ?? "Not signed in").font(.headline); Text("Shown on every Xbox surface.").font(.caption).foregroundStyle(.secondary) } }
+                }.listRowBackground(LabsGlassSurface())
+                Section("Xbox 360 gamerpic") {
+                    NavigationLink("Browse 360 gamerpics") { GamerpicGalleryView() }
+                    TextField("Paste an xboxgamer.pics picture link",text: $gamerpicURL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if let preview = URL(string: gamerpicURL.trimmingCharacters(in: .whitespacesAndNewlines)), preview.scheme == "https" {
+                        HStack(spacing: 12) { GameArt(url: preview.absoluteString, size: 64).clipShape(RoundedRectangle(cornerRadius: 8)); Text("This picture becomes your profile picture on every Xbox surface.").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    Button("Set as my gamerpic") { Task { await m.setXbox360Gamerpic(gamerpicURL) } }.disabled(m.account == nil || gamerpicURL.isEmpty || m.busy || m.running || m.presenceRunning)
+                    Text(m.gamerpicStatus.isEmpty ? "Experimental: points your profile at an original Xbox 360 picture already hosted by Xbox. Nothing is uploaded. Undo it any time by choosing a picture in the Xbox app." : m.gamerpicStatus).font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(LabsGlassSurface())
     }
     @ViewBuilder private var librarySettings: some View {

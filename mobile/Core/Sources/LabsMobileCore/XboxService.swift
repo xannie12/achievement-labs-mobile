@@ -62,6 +62,14 @@ public struct XboxService {
         account.gamerscore = settings.first { JSON.string($0["id"]) == "Gamerscore" }.map { JSON.string($0["value"]) }
         return account
     }
+    /// Points the account's legacy Xbox 360 gamerpic at an original tile and
+    /// clears the modern public picture so the 360 pic is what the profile
+    /// shows. The tile key identifies an image already hosted by Xbox; no
+    /// image is uploaded.
+    public func setXbox360Gamerpic(_ account: Account, tileKey: String) async throws {
+        _ = try await request("https://profile.xboxlive.com/users/me/profile/settings/batch", authorization: account.authorization, method: "POST", body: ["settings": [["userSetting": ["id": "Xbox360Gamerpic", "value": tileKey + "\0"]]]])
+        _ = try await request("https://profile.xboxlive.com/users/me/profile/settings/batch", authorization: account.authorization, method: "POST", body: ["settings": [["userSetting": ["id": "PublicGamerpic", "value": ""]]]])
+    }
     public func games(_ account: Account) async throws -> [Game] {
         guard JSON.numeric(account.xuid) else { throw LabsError.message("Invalid account.") }
         let data = try await request("https://titlehub.xboxlive.com/users/xuid(\(account.xuid))/titles/titleHistory/decoration/TitleHistory,Achievement,detail,scid?maxItems=10000", authorization: account.authorization)

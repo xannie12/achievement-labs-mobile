@@ -12,6 +12,10 @@ This is an opt-in test build, not a published app release. Public fork .15 remai
 
 On success, Microsoft has issued an event token with matching user claims and an unexpired NotAfter value. The app saves it in the same protected credential store used by normal sign-in. This does not prove the collector will accept achievement events. The test never submits an achievement, presence heartbeat, telemetry event or event-collector request.
 
+## Automatic refresh
+
+The app now re-issues the event token itself when it needs one: once in the background after an Xbox iOS sign-in, and again before an event-based unlock (manual or queued) when no token is saved or the saved token's issued expiry has passed. A token with an unknown expiry (for example, one pasted in or imported from PC) is left alone. The manual "Test & save mobile event token" button still works the same way. A failed refresh keeps the previous token and the unlock reports the reason instead of sending an event.
+
 On refusal, the app reports the stage and HTTP status, stops without retrying alternative app/device identities, and retains the prior event token. Microsoft refresh-token rotation is saved before further exchanges so an unsuccessful Xbox request does not unnecessarily break remembered sign-in. Queue contents are not changed.
 
 ## Exchange and validation

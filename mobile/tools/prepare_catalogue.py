@@ -1,9 +1,10 @@
-"""Stage the app's bundled catalogue resources: achievement packs, hubs and totals only.
+"""Stage the app's bundled catalogue resources: achievement packs, hubs and
+totals, plus the Xbox 360 gamerpic catalog.
 
 From Android 0.8.0 / iOS 0.14.0 the apps ship no event data. Event templates and recipes come only
 from the signed per-title catalog (Achievement-Labs/achievement-labs-catalog, mobile/v2), which the
 apps verify and download on demand. This script refuses to stage anything else, so event data
-cannot slip back into an app bundle.
+cannot slip back into an app bundle. The gamerpic catalog is profile-picture data, not event data.
 """
 import json
 import shutil
@@ -12,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'catalog'
 OUTPUT = ROOT / 'mobile/Catalogue'
-FILES = ('achievement-packs.json', 'achievement-hubs.json', 'achievement-totals.json')
+FILES = ('achievement-packs.json', 'achievement-hubs.json', 'achievement-totals.json', 'gamerpic-catalog.json')
 
 
 def prepare():
