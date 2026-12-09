@@ -39,6 +39,14 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try Catalogue.build(template:template,requests:[[Replacement(target:"MISSING",value:"1")]],title:"7",xuid:"123"))
         XCTAssertThrowsError(try Catalogue.build(template:template,requests:[[op]],title:"7",xuid:"injected"))
     }
+    func testPayloadBuildStampsChosenDate() throws {
+        let template = #"{"name":"Unlock","time":"REPLACETIME","seq":REPLACESEQ,"data":{"baseData":{"titleId":"7","serviceConfigId":"00000000-0000-0000-0000-000000000001","xuid":"REPLACEXUID","id":REPLACEID}}}"#
+        let date = Date(timeIntervalSince1970:1_700_000_000)
+        let payload = try Catalogue.build(template:template,requests:[[Replacement(target:"REPLACEID",value:"9")]],title:"7",xuid:"123",date:date)
+        XCTAssertEqual(payload.count,1)
+        XCTAssertTrue(payload[0].contains(#""time":"2023-11-14T22:13:20.000Z""#))
+        XCTAssertTrue(payload[0].contains(#""seq":1700000000000"#))
+    }
     func testUnknownCountsDoNotProveCompletion() throws {
         let unknown = try Game(["titleId":"7","name":"Test","achievement":["currentAchievements":0,"totalAchievements":0]])
         XCTAssertFalse(unknown.complete)

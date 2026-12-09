@@ -102,6 +102,16 @@ public final class Catalogue {
         guard let requests = value.recipes.recipes[achievement] else { throw LabsError.message("No verified mobile mapping for this achievement.") }
         return try Self.build(template: value.template, requests: requests, title: title, xuid: xuid)
     }
+    /// Same payloads as `payloads(title:achievement:xuid:)`, except the
+    /// event envelopes are stamped with `date` as their client time (the
+    /// envelope "time" field and sequence base) instead of the moment of
+    /// building. Event-based achievements only; the title-managed unlock
+    /// path has no date concept and never calls this.
+    public func payloads(title: String, achievement: String, xuid: String, date: Date) throws -> [String] {
+        let value = try value(title)
+        guard let requests = value.recipes.recipes[achievement] else { throw LabsError.message("No verified mobile mapping for this achievement.") }
+        return try Self.build(template: value.template, requests: requests, title: title, xuid: xuid, date: date)
+    }
     public static func build(template: String, requests: [[Replacement]], title: String, xuid: String, date: Date = Date()) throws -> [String] {
         guard JSON.numeric(title), JSON.numeric(xuid), !requests.isEmpty, requests.count <= 1000 else { throw LabsError.message("Invalid mapping identity or request count.") }
         let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
