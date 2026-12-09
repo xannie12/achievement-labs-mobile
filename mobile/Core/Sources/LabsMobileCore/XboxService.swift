@@ -73,10 +73,15 @@ public struct XboxService {
         let tile = settings.first { JSON.string($0["id"]) == "Xbox360Gamerpic" }.flatMap { JSON.string($0["value"]) }.flatMap { Xbox360Gamerpic.parseTileKey($0) }
         let publicPic = settings.first { JSON.string($0["id"]) == "PublicGamerpic" }.flatMap { JSON.string($0["value"]) } ?? ""
         let tileRaw = settings.first { JSON.string($0["id"]) == "Xbox360Gamerpic" }.flatMap { JSON.string($0["value"]) } ?? ""
-        if let tile, publicPic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        // A set 360 tile is what Xbox surfaces show for the profile, and
+        // the raw modern-pic URL does not load for tile profiles (on
+        // device it rendered as the placeholder while the Xbox app showed
+        // the tile) — so a parsed tile wins. Profiles without a tile keep
+        // the modern picture exactly as before.
+        if let tile {
             account.gamerpic = Xbox360Gamerpic.imageURL(titleID: tile.titleID, picID: tile.picID)
         } else {
-            account.gamerpic = rawPic ?? tile.map { Xbox360Gamerpic.imageURL(titleID: $0.titleID, picID: $0.picID) }
+            account.gamerpic = rawPic
         }
         // One-line diagnostic shown on the Gamerpic settings page: which
         // settings Xbox actually returned and which picture source won.
