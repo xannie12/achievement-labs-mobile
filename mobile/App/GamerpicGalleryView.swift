@@ -35,7 +35,7 @@ struct GamerpicGalleryView: View {
             }
         }
         .navigationTitle("360 Gamerpics")
-        .searchable(text: $search, prompt: "Search games")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search games")
         .onAppear { m.loadGamerpicCatalog() }
     }
 }
