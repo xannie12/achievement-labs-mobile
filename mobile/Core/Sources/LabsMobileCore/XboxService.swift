@@ -49,6 +49,13 @@ public struct XboxService {
             throw XboxHTTPFailure(status:http.statusCode,endpoint:endpoint,message:detail,response:http,data:data)
         }
     }
+    /// Shared authenticated request for the toolkit features (profile,
+    /// social, session directory, media and related Xbox Live hosts). The
+    /// private request builder still enforces the *.xboxlive.com allowlist,
+    /// the response-size cap and the standard HTTP error mapping.
+    public func toolRequest(_ url: String, account: Account, version: String = "2", method: String = "GET", body: Any? = nil) async throws -> Data {
+        try await request(url, authorization: account.authorization, version: version, method: method, body: body)
+    }
     public func connect(_ token: String) async throws -> Account {
         let auth = try Tokens.normalize(token, event: false)
         let data = try await request("https://profile.xboxlive.com/users/me/profile/settings?settings=Gamertag,GameDisplayPicRaw,Gamerscore", authorization: auth)

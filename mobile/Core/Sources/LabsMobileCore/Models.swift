@@ -21,6 +21,13 @@ public struct Account: Codable, Equatable {
         self.authorization = authorization; self.xuid = xuid; self.gamertag = gamertag; self.eventToken = eventToken
     }
 }
+/// One resolved Xbox identity: an XUID and the gamertag that belongs to it.
+public struct ProfileLookup: Equatable, Identifiable {
+    public var xuid: String
+    public var gamertag: String
+    public var id: String { xuid }
+    public init(xuid: String, gamertag: String) { self.xuid = xuid; self.gamertag = gamertag }
+}
 public struct Game: Codable, Identifiable, Hashable {
     public var id: String; public var name: String; public var platforms: [String]
     public var unlocked: Int; public var total: Int; public var image: String; public var lastPlayed: String

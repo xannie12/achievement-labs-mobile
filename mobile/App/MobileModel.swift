@@ -69,6 +69,12 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var eventTokenProbeStatus = ""
     @Published var gamerpicStatus = ""
     @Published var gamerpicCatalog: [GamerpicTitle] = []
+    /// Optional user-chosen date stamped as the client time on event-based
+    /// unlock envelopes while set. Nil means event unlocks are stamped with
+    /// the current time, exactly as before. Title-managed unlocks never
+    /// read this; the achievements service records the real unlock time.
+    @Published var customEventUnlockDate: Date?
+    @Published var copiedDateStatus = ""
     @Published var spoofDiagnostics = ""
     @AppStorage("launchPage") var launchPage = 4
     @AppStorage("rememberSignIn") var rememberSignIn = true
@@ -212,6 +218,38 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             let refreshed = try await authorizedAccount(force:true)
             return try await operation(refreshed)
         }
+    }
+    /// Reads another profile's unlock timestamp for the same achievement
+    /// (the achievements service exposes timeUnlocked on reads) and adopts
+    /// it as the custom event unlock date. Only the date is copied; any
+    /// unlock still fires on the signed-in account through Feature 1's
+    /// envelope-time path, and only for event-based achievements.
+    func copyUnlockDate(fromProfile input: String, game: Game, achievementID: String) async {
+        guard !busy, !running else { return }
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        busy = true; defer { busy = false }
+        do {
+            let found = try await readWithAccount { account -> (String, Date) in
+                let targetXuid: String
+                if JSON.numeric(trimmed) { targetXuid = trimmed }
+                else { targetXuid = try await api.profile(gamertag: trimmed, account: account).xuid }
+                let rows = try await api.achievements(game, account: account, xuid: targetXuid)
+                guard let row = rows.first(where: { $0.id == achievementID }), row.unlocked, let when = row.unlockedAt else {
+                    throw LabsError.message("That profile has no visible unlock date for this achievement. Their privacy settings may hide it, or they have not unlocked it.")
+                }
+                return (row.name, when)
+            }
+            customEventUnlockDate = found.1
+            copiedDateStatus = "Copied the unlock date for \(found.0): \(found.1.formatted(date: .abbreviated, time: .shortened)). It now applies to event unlocks while the custom date is on."
+        } catch { self.error = error.localizedDescription }
+    }
+    /// Runs one toolkit operation with the signed-in account, renewing the
+    /// session on a 401 like other reads, and surfaces any failure in the
+    /// shared error banner. Returns nil on failure.
+    func runTool<T>(_ operation: (Account, XboxService) async throws -> T) async -> T? {
+        do { return try await readWithAccount { account in try await operation(account, api) } }
+        catch { self.error = error.localizedDescription; return nil }
     }
     func renewSignIn() async {
         guard !busy, !running, !presenceRunning else { return }; busy = true; defer { busy = false }
@@ -437,7 +475,12 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         if let reason = unavailable(row, game: game) { throw LabsError.message(reason) }
         if row.eventBased {
             guard let catalogue else { throw LabsError.message("Catalogue unavailable.") }
-            let bodies = try catalogue.payloads(title: game.id, achievement: row.id, xuid: active.xuid)
+            let bodies: [String]
+            if let customEventUnlockDate {
+                bodies = try catalogue.payloads(title: game.id, achievement: row.id, xuid: active.xuid, date: customEventUnlockDate)
+            } else {
+                bodies = try catalogue.payloads(title: game.id, achievement: row.id, xuid: active.xuid)
+            }
             for body in bodies { try Task.checkCancellation(); guard foreground || (allowBackground && queueBackgroundAllowed) else { throw CancellationError() }; try await api.sendEvent(body, account: active,route:.windows) }
         } else { try await api.titleUnlock(row, game: game, account: account) }
     }
