@@ -320,29 +320,3 @@ struct TitleListExtractorView: View {
         }.navigationTitle("Title ID List").navigationBarTitleDisplayMode(.inline).labsPage()
     }
 }
-struct PresenceExperimentView: View {
-    @EnvironmentObject var m: MobileModel
-    @State private var titleID = ""
-    @State private var status = ""
-    @State private var working = false
-    var body: some View {
-        Form {
-            Section {
-                Text("Experimental. The app's normal spoofing route (presence heartbeat) refuses this token class — only first-party Xbox components may call it. This page tries the other documented presence write, on userpresence, which has never been tested from the mobile token. It may refuse in exactly the same way; whatever Xbox answers is what gets shown here.").font(.caption).foregroundStyle(.secondary)
-            }.listRowBackground(LabsGlassSurface())
-            Section("Appear in a title") {
-                TextField("Title ID (decimal)", text: $titleID).keyboardType(.numberPad).autocorrectionDisabled()
-                Button("Set current title (experimental)") {
-                    working = true
-                    Task {
-                        let target = titleID
-                        let sent = await m.runTool { account, api in try await PresenceExperiment(service: api).setCurrentTitle(target, account: account); return true }
-                        status = sent == true ? "Xbox accepted the write. Check your profile from another account to see whether it actually shows — acceptance here is not proof the spoof is visible." : "Xbox refused or the request failed — see the error above. That is the expected outcome if this endpoint gates on the same platform identity as the heartbeat."
-                        working = false
-                    }
-                }.disabled(titleID.isEmpty || working || m.account == nil)
-            }.listRowBackground(LabsGlassSurface())
-            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) }.listRowBackground(LabsGlassSurface()) }
-        }.navigationTitle("Presence (Experimental)").navigationBarTitleDisplayMode(.inline).labsPage()
-    }
-}

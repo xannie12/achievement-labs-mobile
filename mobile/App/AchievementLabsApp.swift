@@ -471,7 +471,7 @@ struct SettingsView: View {
                     NavigationLink("Delete all friends") { SocialCleanupView() }
                     NavigationLink("Title ID list extractor") { TitleListExtractorView() }
 
-                    NavigationLink("Presence write (experimental)") { PresenceExperimentView() }
+
                 }.listRowBackground(LabsGlassSurface())
     }
     @ViewBuilder private var librarySettings: some View {
