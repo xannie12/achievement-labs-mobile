@@ -68,6 +68,10 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var sessionStatus = ""
     @Published var eventTokenProbeStatus = ""
     @Published var gamerpicStatus = ""
+    /// Bumped whenever the account picture may have changed behind its
+    /// (unchanging) URL, so profile-picture views refetch instead of
+    /// serving the cached image.
+    @Published var profileArtVersion = 0
     @Published var gamerpicCatalog: [GamerpicTitle] = []
     /// Optional user-chosen date stamped as the client time on event-based
     /// unlock envelopes while set. Nil means event unlocks are stamped with
@@ -403,6 +407,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         if let fresh = try? await api.connect(current.authorization), fresh.xuid == current.xuid, var updated = account, updated.xuid == current.xuid {
             updated.gamerpic = fresh.gamerpic; updated.gamerscore = fresh.gamerscore; try? saveAccount(updated)
         }
+        profileArtVersion += 1
     }
     /// Loads the bundled Xbox 360 gamerpic catalog once, the first time the
     /// gallery is opened. A missing or unreadable file leaves the gallery
@@ -429,7 +434,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             do { let credentials = self.account ?? account
                 var profile = try await api.connect(credentials.authorization)
                 guard profile.xuid == credentials.xuid else { throw LabsError.message("Profile identity changed.") }
-                profile.eventToken = credentials.eventToken; profile.loginProfile = credentials.loginProfile; profile.refreshToken = credentials.refreshToken; profile.authorizationExpiresAt = credentials.authorizationExpiresAt; try saveAccount(profile) }
+                profile.eventToken = credentials.eventToken; profile.loginProfile = credentials.loginProfile; profile.refreshToken = credentials.refreshToken; profile.authorizationExpiresAt = credentials.authorizationExpiresAt; try saveAccount(profile); profileArtVersion += 1 }
             catch { status = "Library loaded; profile details could not refresh." }
             lastLibraryRefresh = Date(); status = "Loaded \(loaded.count) titles." }
         catch { self.error = error.localizedDescription; status = "Refresh failed; previous library retained." }

@@ -9,12 +9,6 @@ import LabsMobileCore
 struct GamerpicGalleryView: View {
     @EnvironmentObject var m: MobileModel
     @State private var search = ""
-    @State private var pending: PendingPick?
-    private struct PendingPick: Identifiable {
-        let title: GamerpicTitle
-        let pic: String
-        var id: String { title.title + "/" + pic }
-    }
     private var filtered: [GamerpicTitle] {
         search.isEmpty ? m.gamerpicCatalog : m.gamerpicCatalog.filter { $0.name.localizedCaseInsensitiveContains(search) }
     }
@@ -28,7 +22,7 @@ struct GamerpicGalleryView: View {
             }
             ForEach(filtered, id: \.title) { title in
                 NavigationLink {
-                    GamerpicGridView(title: title) { pic in pending = PendingPick(title: title, pic: pic) }
+                    GamerpicGridView(title: title)
                 } label: {
                     HStack(spacing: 12) {
                         if let first = title.pics.first { GameArt(url: Xbox360Gamerpic.imageURL(titleID: title.title, picID: first), size: 40) }
@@ -43,32 +37,33 @@ struct GamerpicGalleryView: View {
         .navigationTitle("360 Gamerpics")
         .searchable(text: $search, prompt: "Search games")
         .onAppear { m.loadGamerpicCatalog() }
-        .confirmationDialog("Set as your gamerpic?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
-            Button("Set Gamerpic") {
-                if let pick = pending { Task { await m.setXbox360Gamerpic(titleID: pick.title.title, picID: pick.pic) } }
-                pending = nil
-            }
-            Button("Cancel", role: .cancel) { pending = nil }
-        } message: {
-            if let pick = pending { Text("\(pick.title.name) — this becomes your profile picture on every Xbox surface. Undo it any time by choosing a picture in the Xbox app.") }
-        }
     }
 }
 
 private struct GamerpicGridView: View {
+    @EnvironmentObject var m: MobileModel
     let title: GamerpicTitle
-    let onPick: (String) -> Void
+    @State private var pending: String?
     private let columns = [GridItem(.adaptive(minimum: 72), spacing: 12)]
     var body: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(title.pics, id: \.self) { pic in
-                    Button { onPick(pic) } label: {
+                    Button { pending = pic } label: {
                         GameArt(url: Xbox360Gamerpic.imageURL(titleID: title.title, picID: pic), size: 72)
                     }.buttonStyle(.plain)
                 }
             }.padding()
         }
         .navigationTitle(title.name)
+        .confirmationDialog("Set as your gamerpic?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
+            Button("Set Gamerpic") {
+                if let pic = pending { Task { await m.setXbox360Gamerpic(titleID: title.title, picID: pic) } }
+                pending = nil
+            }
+            Button("Cancel", role: .cancel) { pending = nil }
+        } message: {
+            Text("\(title.name) — this becomes your profile picture on every Xbox surface. Undo it any time by choosing a picture in the Xbox app.")
+        }
     }
 }
