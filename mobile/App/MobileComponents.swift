@@ -4,11 +4,19 @@ import LabsMobileCore
 struct GameArt: View {
     let url: String
     var size: CGFloat = 46
+    /// When this changes, the image is fetched again under a cache-busting
+    /// URL variant. Used for the account picture, whose URL stays the same
+    /// when the picture behind it changes (e.g. after setting a 360 tile).
+    var reloadKey: Int = 0
+    private var effectiveURL: URL? {
+        guard reloadKey > 0, !url.isEmpty else { return URL(string:url) }
+        return URL(string: url + (url.contains("?") ? "&" : "?") + "alreload=\(reloadKey)")
+    }
     var body: some View {
-        AsyncImage(url:URL(string:url)) { phase in
+        AsyncImage(url:effectiveURL) { phase in
             if let image = phase.image { image.resizable().scaledToFill() }
             else { ZStack { Color.white.opacity(0.06); Image(systemName:"gamecontroller").foregroundStyle(.secondary) } }
-        }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:8))
+        }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:8)).id(reloadKey)
     }
 }
 /// Same star-and-laurel geometry used by the desktop fork.

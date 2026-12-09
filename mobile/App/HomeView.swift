@@ -68,7 +68,7 @@ struct HomeProfileHero: View {
     var body: some View {
         VStack(alignment:.leading,spacing:20) {
             HStack(spacing:16) {
-                GameArt(url:m.account?.gamerpic ?? "",size:80).clipShape(Circle())
+                GameArt(url:m.account?.gamerpic ?? "",size:80,reloadKey:m.profileArtVersion).clipShape(Circle())
                 VStack(alignment:.leading,spacing:5) {
                     Text(m.account == nil ? "Achievement Labs" : "Welcome back").font(.subheadline).foregroundStyle(.secondary)
                     Text(m.account?.gamertag ?? "Your Xbox homepage").font(.title2.bold()).textSelection(.enabled)

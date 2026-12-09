@@ -388,7 +388,10 @@ struct SettingsView: View {
                     if category == .appearance { AppearanceSettings() }
                 }
             }.navigationTitle("Settings").navigationBarTitleDisplayMode(.inline).labsPage()
-            .toolbar { Button { pcSync = true } label: { Label("Scan QR",systemImage:"qrcode.viewfinder") }.disabled(m.busy || m.running || m.presenceRunning) }
+            .toolbar {
+                Button { Task { await m.refreshGames() } } label: { Image(systemName: "arrow.clockwise") }.disabled(m.account == nil || m.busy || m.running || m.presenceRunning).accessibilityLabel("Refresh profile")
+                Button { pcSync = true } label: { Label("Scan QR",systemImage:"qrcode.viewfinder") }.disabled(m.busy || m.running || m.presenceRunning)
+            }
             .sheet(isPresented:$pcSync) { PCSyncView(startScanning:true) }
             .sheet(item:$embeddedLogin) { page in
                 EmbeddedSignIn(url:page.url, onComplete: { redirect in
@@ -449,7 +452,7 @@ struct SettingsView: View {
     }
     @ViewBuilder private var gamerpicSettings: some View {
                 Section("Current picture") {
-                    HStack(spacing: 12) { GameArt(url: m.account?.gamerpic ?? "", size: 64).clipShape(Circle()); VStack(alignment: .leading, spacing: 2) { Text(m.account?.gamertag ?? "Not signed in").font(.headline); Text("Shown on every Xbox surface.").font(.caption).foregroundStyle(.secondary) } }
+                    HStack(spacing: 12) { GameArt(url: m.account?.gamerpic ?? "", size: 64, reloadKey: m.profileArtVersion).clipShape(Circle()); VStack(alignment: .leading, spacing: 2) { Text(m.account?.gamertag ?? "Not signed in").font(.headline); Text("Shown on every Xbox surface.").font(.caption).foregroundStyle(.secondary) } }
                 }.listRowBackground(LabsGlassSurface())
                 Section("Xbox 360 gamerpic") {
                     NavigationLink("Browse 360 gamerpics") { GamerpicGalleryView() }
