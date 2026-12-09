@@ -270,62 +270,6 @@ struct TitleListExtractorView: View {
         }.navigationTitle("Title ID List").navigationBarTitleDisplayMode(.inline).labsPage()
     }
 }
-struct FeedCleanupView: View {
-    @EnvironmentObject var m: MobileModel
-    @State private var posts: [FeedPost] = []
-    @State private var confirmAll = false
-    @State private var status = ""
-    @State private var working = false
-    var body: some View {
-        Form {
-            Section {
-                Text("Your posts and comments only — the unlock and clip stories Xbox generates can't be deleted, by anyone, in any tool. The delete call used here follows the best-documented shape available and is unverified; if Xbox refuses it, nothing is deleted and the refusal is shown.").font(.caption).foregroundStyle(.secondary)
-            }.listRowBackground(LabsGlassSurface())
-            Section("Your feed posts") {
-                Button("Load my posts") {
-                    working = true
-                    Task {
-                        if let found = await m.runTool({ account, api in try await FeedCleanup(service: api).ownPosts(account: account) }) { posts = found; status = found.isEmpty ? "No deletable posts were listed." : "" }
-                        working = false
-                    }
-                }.disabled(working || m.account == nil)
-                ForEach(posts) { post in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(post.text.isEmpty ? "(no text)" : post.text).font(.body)
-                            if !post.postedAt.isEmpty { Text(post.postedAt).font(.caption2).foregroundStyle(.secondary) }
-                        }
-                        Spacer()
-                        Button("Delete", role: .destructive) {
-                            working = true
-                            Task {
-                                let target = post
-                                _ = await m.runTool { account, api in try await FeedCleanup(service: api).deletePost(target, account: account); return true }
-                                posts.removeAll { $0.postID == target.postID }
-                                working = false
-                            }
-                        }.disabled(working || m.account == nil)
-                    }
-                }
-                if !posts.isEmpty {
-                    Button("Delete all \(posts.count) listed posts", role: .destructive) { confirmAll = true }.disabled(working || m.account == nil)
-                }
-            }.listRowBackground(LabsGlassSurface())
-            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) }.listRowBackground(LabsGlassSurface()) }
-        }.navigationTitle("Feed Cleanup").navigationBarTitleDisplayMode(.inline).labsPage()
-        .confirmationDialog("Delete all listed posts?", isPresented: $confirmAll, titleVisibility: .visible) {
-            Button("Delete all", role: .destructive) {
-                working = true
-                Task {
-                    if let deleted = await m.runTool({ account, api in try await FeedCleanup(service: api).deleteAllOwn(account: account) }) { status = "Deleted \(deleted) posts."; posts = [] }
-                    working = false
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("This deletes every post listed above from your feed. It cannot be undone.") }
-    }
-}
-
 struct PresenceExperimentView: View {
     @EnvironmentObject var m: MobileModel
     @State private var titleID = ""

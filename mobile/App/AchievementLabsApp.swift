@@ -470,7 +470,7 @@ struct SettingsView: View {
                     NavigationLink("Looking for Group") { LFGView() }
                     NavigationLink("Delete all friends") { SocialCleanupView() }
                     NavigationLink("Title ID list extractor") { TitleListExtractorView() }
-                    NavigationLink("Feed cleanup") { FeedCleanupView() }
+
                     NavigationLink("Presence write (experimental)") { PresenceExperimentView() }
                 }.listRowBackground(LabsGlassSurface())
     }
