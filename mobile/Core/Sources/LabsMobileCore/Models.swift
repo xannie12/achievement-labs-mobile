@@ -10,6 +10,7 @@ public struct Account: Codable, Equatable {
     public var gamertag: String
     public var eventToken: String
     public var gamerpic: String?
+    public var gamerpicDebug: String?
     public var gamerscore: String?
     public var loginProfile: String?
     public var refreshToken: String?

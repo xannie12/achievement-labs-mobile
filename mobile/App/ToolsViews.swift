@@ -135,9 +135,9 @@ struct LFGView: View {
                         working = true
                         Task {
                             if let found = await m.runTool({ account, api in try await TitleListExtractor(service: api).titles(xuid: account.xuid, account: account) }) {
-                                games = found.filter { !$0.serviceConfigID.isEmpty }
+                                games = found
                                 gamesLoaded = true
-                                status = games.isEmpty ? "None of your games came back with an SCID, so there is nothing to pick — use the manual SCID below." : ""
+                                status = games.isEmpty ? "Your title history came back empty, so there is nothing to pick — use the manual SCID below." : ""
                             }
                             working = false
                         }
@@ -147,14 +147,27 @@ struct LFGView: View {
                     TextField("Search your games", text: $gameQuery).textInputAutocapitalization(.never).autocorrectionDisabled()
                     ForEach(filteredGames) { game in
                         Button {
-                            selected = game
+                            if !game.serviceConfigID.isEmpty { selected = game; status = "" }
+                            else {
+                                working = true
+                                Task {
+                                    if let scid = await m.runTool({ account, api in try await TitleListExtractor(service: api).serviceConfigID(titleID: game.titleID, account: account) }) {
+                                        var filled = game; filled.serviceConfigID = scid
+                                        if let idx = games.firstIndex(where: { $0.titleID == game.titleID }) { games[idx] = filled }
+                                        selected = filled; status = ""
+                                    } else {
+                                        status = "Xbox returned no SCID for \(game.name.isEmpty ? "that game" : game.name) — enter it under the manual SCID below."
+                                    }
+                                    working = false
+                                }
+                            }
                         } label: {
                             HStack {
                                 Text(game.name.isEmpty ? "(unnamed)" : game.name).foregroundStyle(.primary)
                                 Spacer()
                                 if selected?.titleID == game.titleID { Image(systemName: "checkmark").foregroundStyle(.secondary) }
                             }
-                        }
+                        }.disabled(working || m.account == nil)
                     }
                     if let selected {
                         Text("Posting for \(selected.name.isEmpty ? "the selected game" : selected.name).").font(.caption2).foregroundStyle(.secondary)

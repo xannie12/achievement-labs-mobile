@@ -62,7 +62,18 @@ public struct XboxService {
         let root = try JSON.object(data)
         guard let profile = (root["profileUsers"] as? [[String: Any]])?.first else { throw LabsError.message("Xbox did not return an account.") }
         let xuid = try JSON.requiredID(profile, "id")
-        let settings = profile["settings"] as? [[String: Any]] ?? []
+        var settings = profile["settings"] as? [[String: Any]] ?? []
+        // The combined settings request can come back without the legacy
+        // 360 tile entries; ask for those two on their own before
+        // concluding the profile has no tile set.
+        if !settings.contains(where: { JSON.string($0["id"]) == "Xbox360Gamerpic" }) {
+            if let retryData = try? await request("https://profile.xboxlive.com/users/me/profile/settings?settings=Xbox360Gamerpic,PublicGamerpic", authorization: auth),
+               let retryRoot = try? JSON.object(retryData),
+               let retryProfile = (retryRoot["profileUsers"] as? [[String: Any]])?.first,
+               let retrySettings = retryProfile["settings"] as? [[String: Any]] {
+                for entry in retrySettings where !settings.contains(where: { JSON.string($0["id"]) == JSON.string(entry["id"]) }) { settings.append(entry) }
+            }
+        }
         let name = settings.first { JSON.string($0["id"]) == "Gamertag" }.map { JSON.string($0["value"]) } ?? "Xbox account"
         var account = Account(authorization: auth, xuid: xuid, gamertag: name)
         let rawPic = settings.first { JSON.string($0["id"]) == "GameDisplayPicRaw" }.flatMap { Artwork.resolve($0["value"]) }
@@ -72,11 +83,20 @@ public struct XboxService {
         // from the tile key itself (the archive hosts the same image).
         let tile = settings.first { JSON.string($0["id"]) == "Xbox360Gamerpic" }.flatMap { JSON.string($0["value"]) }.flatMap { Xbox360Gamerpic.parseTileKey($0) }
         let publicPic = settings.first { JSON.string($0["id"]) == "PublicGamerpic" }.flatMap { JSON.string($0["value"]) } ?? ""
+        let tileRaw = settings.first { JSON.string($0["id"]) == "Xbox360Gamerpic" }.flatMap { JSON.string($0["value"]) } ?? ""
         if let tile, publicPic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             account.gamerpic = Xbox360Gamerpic.imageURL(titleID: tile.titleID, picID: tile.picID)
         } else {
             account.gamerpic = rawPic ?? tile.map { Xbox360Gamerpic.imageURL(titleID: $0.titleID, picID: $0.picID) }
         }
+        // One-line diagnostic shown on the Gamerpic settings page: which
+        // settings Xbox actually returned and which picture source won.
+        let receivedIDs = settings.map { JSON.string($0["id"]) }.filter { !$0.isEmpty }.joined(separator: ",")
+        let tileNote = tileRaw.isEmpty ? "none" : "\(tileRaw.prefix(8))…\(tileRaw.suffix(4)) (\(tileRaw.count) chars, parses: \(tile != nil))"
+        let publicNote = publicPic.isEmpty ? "empty" : "\(publicPic.count) chars"
+        let rawNote = rawPic == nil ? "none" : "url"
+        let shownNote = account.gamerpic == nil ? "nothing" : (account.gamerpic!.contains("xboxgamer.pics") ? "360 tile" : "modern pic")
+        account.gamerpicDebug = "Settings: \(receivedIDs) · Tile: \(tileNote) · Public: \(publicNote) · Raw pic: \(rawNote) · Showing: \(shownNote)"
         account.gamerscore = settings.first { JSON.string($0["id"]) == "Gamerscore" }.map { JSON.string($0["value"]) }
         return account
     }
