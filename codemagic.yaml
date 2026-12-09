@@ -1,0 +1,84 @@
+# Codemagic mirror of .github/workflows/ios-build.yml ("iOS standalone beta").
+# Produces the same unsigned IPA artifact (AchievementLabs-iOS-Standalone-Unsigned
+# equivalent: mobile/artifacts/*.ipa) on Codemagic's own macOS fleet.
+# Free individual plan: 500 macOS M2 minutes/month. Keep pay-as-you-go OFF.
+workflows:
+  ios-standalone:
+    name: iOS standalone beta
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: 26.2
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: dev
+          include: true
+          source: true
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Probe public TLS endpoints without credentials or event data
+        script: |
+          cat mobile/Core/Sources/LabsMobileCore/CollectorTrust.swift mobile/tools/tls_probe.swift > /tmp/collector-probe.swift
+          swift /tmp/collector-probe.swift
+      - name: Stage packs, hubs and totals (no event data) and the published catalog sample
+        script: |
+          python3 mobile/tools/prepare_catalogue.py
+          python3 mobile/tools/fetch_catalog_sample.py "$HOME/catalog-v2"
+          python3 mobile/tools/prepare_360.py
+          node mobile/Shared360/core-checks.cjs
+          node mobile/Shared360/ui-checks.cjs
+      - name: Run synthetic core and published catalog checks
+        script: |
+          LABS_CATALOGUE="$CM_BUILD_DIR/mobile/Catalogue" swift test --package-path mobile/Core
+      - name: Render native Live Activity layouts without booting a simulator
+        script: |
+          mkdir -p mobile/layout-previews
+          cat mobile/App/ActiveSessionStyle.swift mobile/Widget/SessionActivityCard.swift mobile/tools/render_session_card.swift > /tmp/session-card-preview.swift
+          swift /tmp/session-card-preview.swift
+      - name: Install project generator
+        script: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Prepare existing application icon
+        script: |
+          swift mobile/tools/prepare_icon.swift
+      - name: Generate Xcode project
+        script: |
+          cd mobile && xcodegen generate
+      - name: Build iPhone and iPad device app without a signing identity
+        script: |
+          xcodebuild -project mobile/AchievementLabsMobile.xcodeproj -scheme AchievementLabsMobile -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath mobile/build CODE_SIGNING_ALLOWED=NO build
+          /usr/libexec/PlistBuddy -c 'Print :BGTaskSchedulerPermittedIdentifiers' mobile/build/Build/Products/Release-iphoneos/AchievementLabsMobile.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' mobile/build/Build/Products/Release-iphoneos/AchievementLabsMobile.app/Info.plist
+      - name: Build for simulator
+        script: |
+          xcodebuild -project mobile/AchievementLabsMobile.xcodeproj -scheme AchievementLabsMobile -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath mobile/simulator CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS="$PWD/mobile/Simulator.entitlements" build
+          codesign --verify --deep --strict mobile/simulator/Build/Products/Debug-iphonesimulator/AchievementLabsMobile.app
+          codesign -d --entitlements :- mobile/simulator/Build/Products/Debug-iphonesimulator/AchievementLabsMobile.app
+      - name: Package unsigned IPA for user signing
+        script: |
+          VERSION=$(sed -n 's/.*MARKETING_VERSION: "\([0-9.]*\)".*/\1/p' mobile/project.yml)
+          if find mobile/build/Build/Products/Release-iphoneos/AchievementLabsMobile.app/Catalogue -name '*.mapping.json' -o -name Events | grep -q .; then echo 'Event data must not be bundled in the app.' >&2; exit 1; fi
+          mkdir -p mobile/artifacts/Payload
+          cp -R mobile/build/Build/Products/Release-iphoneos/AchievementLabsMobile.app mobile/artifacts/Payload/
+          cd mobile/artifacts
+          /usr/bin/zip -qry "AchievementLabs-iOS-$VERSION-UNSIGNED.ipa" Payload
+          shasum -a 256 "AchievementLabs-iOS-$VERSION-UNSIGNED.ipa" > SHA256.txt
+          cp ../README.md .
+          cp ../WIDGETS.md .
+          cp ../QUEUE-QR.md .
+          cp ../App/Assets.xcassets/AppIcon.appiconset/Icon.png AppIcon.png
+          rm -rf Payload
+      - name: Verify iOS 26 simulator screens and safe background request
+        script: |
+          python3 -u mobile/tools/simulator_smoke.py
+    artifacts:
+      - mobile/artifacts/*.ipa
+      - mobile/artifacts/SHA256.txt
+      - mobile/artifacts/*.md
+      - mobile/artifacts/AppIcon.png
+      - mobile/layout-previews/**
+      - mobile/artifacts/iPhone-*.png
