@@ -32,6 +32,21 @@ public enum Xbox360Gamerpic {
     public static func imageURL(titleID: String, picID: String) -> String {
         "https://assets.xboxgamer.pics/titles/\(titleID)/\(picID).png"
     }
+    /// Splits a stored tile key (title ID + the pic ID zero-padded to 8,
+    /// twice, optional trailing NUL) back into its title and pic IDs, with
+    /// the pic ID in its unpadded catalog form. Nil when the key does not
+    /// have that shape.
+    public static func parseTileKey(_ key: String) -> (titleID: String, picID: String)? {
+        let text = key.trimmingCharacters(in: CharacterSet(charactersIn: "\0 \t\r\n"))
+        guard text.count > 16 else { return nil }
+        let tail = String(text.suffix(16))
+        let firstHalf = String(tail.prefix(8)), secondHalf = String(tail.suffix(8))
+        guard firstHalf == secondHalf, firstHalf.allSatisfy({ $0.isHexDigit }) else { return nil }
+        let title = String(text.dropLast(16))
+        guard !title.isEmpty else { return nil }
+        let pic = firstHalf.drop(while: { $0 == "0" })
+        return (titleID: title, picID: pic.isEmpty ? "0" : String(pic))
+    }
 }
 
 /// One game's entry in the bundled Xbox 360 gamerpic catalog: its display

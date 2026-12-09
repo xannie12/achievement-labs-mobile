@@ -58,14 +58,25 @@ public struct XboxService {
     }
     public func connect(_ token: String) async throws -> Account {
         let auth = try Tokens.normalize(token, event: false)
-        let data = try await request("https://profile.xboxlive.com/users/me/profile/settings?settings=Gamertag,GameDisplayPicRaw,Gamerscore", authorization: auth)
+        let data = try await request("https://profile.xboxlive.com/users/me/profile/settings?settings=Gamertag,GameDisplayPicRaw,Gamerscore,Xbox360Gamerpic,PublicGamerpic", authorization: auth)
         let root = try JSON.object(data)
         guard let profile = (root["profileUsers"] as? [[String: Any]])?.first else { throw LabsError.message("Xbox did not return an account.") }
         let xuid = try JSON.requiredID(profile, "id")
         let settings = profile["settings"] as? [[String: Any]] ?? []
         let name = settings.first { JSON.string($0["id"]) == "Gamertag" }.map { JSON.string($0["value"]) } ?? "Xbox account"
         var account = Account(authorization: auth, xuid: xuid, gamertag: name)
-        account.gamerpic = settings.first { JSON.string($0["id"]) == "GameDisplayPicRaw" }.flatMap { Artwork.resolve($0["value"]) }
+        let rawPic = settings.first { JSON.string($0["id"]) == "GameDisplayPicRaw" }.flatMap { Artwork.resolve($0["value"]) }
+        // When the modern public picture is cleared and a 360 tile is set,
+        // the tile is what every Xbox surface shows — but GameDisplayPicRaw
+        // does not resolve to a loadable image for it, so derive the picture
+        // from the tile key itself (the archive hosts the same image).
+        let tile = settings.first { JSON.string($0["id"]) == "Xbox360Gamerpic" }.flatMap { JSON.string($0["value"]) }.flatMap { Xbox360Gamerpic.parseTileKey($0) }
+        let publicPic = settings.first { JSON.string($0["id"]) == "PublicGamerpic" }.flatMap { JSON.string($0["value"]) } ?? ""
+        if let tile, publicPic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            account.gamerpic = Xbox360Gamerpic.imageURL(titleID: tile.titleID, picID: tile.picID)
+        } else {
+            account.gamerpic = rawPic ?? tile.map { Xbox360Gamerpic.imageURL(titleID: $0.titleID, picID: $0.picID) }
+        }
         account.gamerscore = settings.first { JSON.string($0["id"]) == "Gamerscore" }.map { JSON.string($0["value"]) }
         return account
     }

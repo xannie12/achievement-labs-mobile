@@ -390,7 +390,6 @@ struct SettingsView: View {
             }.navigationTitle("Settings").navigationBarTitleDisplayMode(.inline).labsPage()
             .toolbar {
                 Button { Task { await m.refreshGames() } } label: { Image(systemName: "arrow.clockwise") }.disabled(m.account == nil || m.busy || m.running || m.presenceRunning).accessibilityLabel("Refresh profile")
-                Button { pcSync = true } label: { Label("Scan QR",systemImage:"qrcode.viewfinder") }.disabled(m.busy || m.running || m.presenceRunning)
             }
             .sheet(isPresented:$pcSync) { PCSyncView(startScanning:true) }
             .sheet(item:$embeddedLogin) { page in
