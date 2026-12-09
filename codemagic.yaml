@@ -67,6 +67,7 @@ workflows:
           cd mobile/artifacts
           /usr/bin/zip -qry "AchievementLabs-iOS-$VERSION-UNSIGNED.ipa" Payload
           shasum -a 256 "AchievementLabs-iOS-$VERSION-UNSIGNED.ipa" > SHA256.txt
+          /usr/bin/zip -qry "AchievementLabs-iOS-$VERSION-UNSIGNED-ipa.zip" "AchievementLabs-iOS-$VERSION-UNSIGNED.ipa" SHA256.txt
           cp ../README.md .
           cp ../WIDGETS.md .
           cp ../QUEUE-QR.md .
@@ -77,6 +78,7 @@ workflows:
           python3 -u mobile/tools/simulator_smoke.py
     artifacts:
       - mobile/artifacts/*.ipa
+      - mobile/artifacts/*-ipa.zip
       - mobile/artifacts/SHA256.txt
       - mobile/artifacts/*.md
       - mobile/artifacts/AppIcon.png
