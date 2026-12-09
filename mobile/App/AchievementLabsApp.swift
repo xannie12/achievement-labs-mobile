@@ -452,6 +452,7 @@ struct SettingsView: View {
     @ViewBuilder private var gamerpicSettings: some View {
                 Section("Current picture") {
                     HStack(spacing: 12) { GameArt(url: m.account?.gamerpic ?? "", size: 64, reloadKey: m.profileArtVersion).clipShape(Circle()); VStack(alignment: .leading, spacing: 2) { Text(m.account?.gamertag ?? "Not signed in").font(.headline); Text("Shown on every Xbox surface.").font(.caption).foregroundStyle(.secondary) } }
+                    if let debug = m.account?.gamerpicDebug, !debug.isEmpty { Text(debug).font(.caption2).foregroundStyle(.secondary).textSelection(.enabled) }
                 }.listRowBackground(LabsGlassSurface())
                 Section("Xbox 360 gamerpic") {
                     NavigationLink("Browse 360 gamerpics") { GamerpicGalleryView() }
