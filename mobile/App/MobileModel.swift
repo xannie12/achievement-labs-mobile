@@ -953,7 +953,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         continuedQueue.finish(success:granted)
         let identifiers = Bundle.main.object(forInfoDictionaryKey:"BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
         let modes = Bundle.main.object(forInfoDictionaryKey:"UIBackgroundModes") as? [String] ?? []
-        let result: [String:Any] = ["available":continuedQueue.available,"granted":granted,"finishedInactive":!continuedQueue.active,"manifestValid":identifiers.contains("org.achievementlabs.mobile.queue.*") && modes.contains("processing")]
+        let result: [String:Any] = ["available":continuedQueue.available,"granted":granted,"finishedInactive":!continuedQueue.active,"manifestValid":identifiers.contains("org.achievementlabs.mobile.beta.queue.*") && modes.contains("processing")]
         if let url = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask).first?.appendingPathComponent("Background-self-test.json") {
             try? JSONSerialization.data(withJSONObject:result).write(to:url,options:.atomic)
         }

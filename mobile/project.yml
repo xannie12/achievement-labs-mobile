@@ -40,18 +40,18 @@ targets:
               NSExceptionAllowsInsecureHTTPLoads: true
               NSExceptionMinimumTLSVersion: TLSv1.2
               NSExceptionRequiresForwardSecrecy: true
-        BGTaskSchedulerPermittedIdentifiers: [org.achievementlabs.mobile.queue.*]
+        BGTaskSchedulerPermittedIdentifiers: [org.achievementlabs.mobile.beta.queue.*]
     dependencies:
       - package: LabsMobileCore
       - target: LabsSessionWidget
         embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.achievementlabs.mobile
+        PRODUCT_BUNDLE_IDENTIFIER: org.achievementlabs.mobile.beta
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSCameraUsageDescription: Scan your own Achievement Labs sign-in, event-token and saved queue QR codes.
-        INFOPLIST_KEY_CFBundleDisplayName: Achievement Labs
+        INFOPLIST_KEY_CFBundleDisplayName: Beta Achievement Labs
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -71,7 +71,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.achievementlabs.mobile.sessionwidget
+        PRODUCT_BUNDLE_IDENTIFIER: org.achievementlabs.mobile.beta.sessionwidget
         INFOPLIST_KEY_CFBundleDisplayName: Labs session
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
