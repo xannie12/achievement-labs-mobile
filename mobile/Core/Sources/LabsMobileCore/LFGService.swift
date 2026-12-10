@@ -42,7 +42,7 @@ public struct LFGService {
     public func search(scid: String, account: Account) async throws -> [LFGPost] {
         let value = scid.trimmingCharacters(in: .whitespacesAndNewlines)
         guard UUID(uuidString: value) != nil else { throw LabsError.message("Enter a valid SCID (a UUID) for the game.") }
-        let data = try await service.toolRequest("\(base)/handles/query?include=relatedInfo", account: account, method: "POST", body: ["type": "search", "scid": value, "sessionTemplateName": "global(lfg)"])
+        let data = try await service.toolRequest("\(base)/handles/query?include=relatedInfo", account: account, version: "107", method: "POST", body: ["type": "search", "scid": value, "sessionTemplateName": "global(lfg)"])
         return try parsePosts(data)
     }
 
@@ -62,7 +62,7 @@ public struct LFGService {
             "members": ["me": ["constants": ["system": ["xuid": account.xuid, "initialize": true], "custom": [:]], "properties": ["system": ["active": true], "custom": [:]]]]
         ]
         _ = try await service.toolRequest("\(base)/serviceconfigs/\(value)/sessiontemplates/global(lfg)/sessions/\(name)", account: account, version: "107", method: "PUT", body: sessionBody)
-        let handleData = try await service.toolRequest("\(base)/handles", account: account, method: "POST", body: ["type": "search", "sessionRef": ["scid": value, "template": "global(lfg)", "name": name], "relatedInfo": ["description": text]])
+        let handleData = try await service.toolRequest("\(base)/handles", account: account, version: "107", method: "POST", body: ["type": "search", "sessionRef": ["scid": value, "template": "global(lfg)", "name": name], "relatedInfo": ["description": text]])
         let posts = try parsePosts(handleData)
         if let created = posts.first { return created }
         return LFGPost(handleID: "", sessionName: name, scid: value, description: text, ownerXuid: account.xuid)
@@ -73,7 +73,7 @@ public struct LFGService {
     public func deleteOwn(_ post: LFGPost, account: Account) async throws {
         guard post.ownerXuid.isEmpty || post.ownerXuid == account.xuid else { throw LabsError.message("You can only delete your own LFG posts.") }
         if !post.handleID.isEmpty {
-            _ = try await service.toolRequest("\(base)/handles/\(post.handleID)", account: account, method: "DELETE")
+            _ = try await service.toolRequest("\(base)/handles/\(post.handleID)", account: account, version: "107", method: "DELETE")
         }
         _ = try await service.toolRequest("\(base)/serviceconfigs/\(post.scid)/sessiontemplates/global(lfg)/sessions/\(post.sessionName)/members/me", account: account, version: "107", method: "DELETE")
     }
