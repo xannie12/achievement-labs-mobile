@@ -5,16 +5,7 @@ struct QueueView: View {
     @EnvironmentObject var m:MobileModel
     @EnvironmentObject var appearance:MobileAppearance
     @State private var settings=false
-    @State private var queueSearch=""
     private var game:Game? { m.gameForTitle(m.presenceTitle) ?? m.gameForTitle(m.queueTitle) ?? m.nextQueueItem?.game }
-    /// View-only filter over the live queue: searching never reorders, edits or removes
-    /// hidden items — clearing the search restores the full queue in its original order.
-    private var visibleQueue:[QueueItem] {
-        let query=queueSearch.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !query.isEmpty else { return m.queue }
-        return m.queue.filter { $0.achievement.name.localizedCaseInsensitiveContains(query) || $0.achievement.detail.localizedCaseInsensitiveContains(query) || $0.game.name.localizedCaseInsensitiveContains(query) }
-    }
-    private var searchingQueue:Bool { !queueSearch.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
     var body:some View {
         NavigationStack {
             GeometryReader { window in
@@ -27,17 +18,9 @@ struct QueueView: View {
                             queueTile
                         }
                         VStack(alignment:.leading,spacing:10) {
-                            HStack { Text("Queue").font(.headline);Spacer();Text(searchingQueue ? "\(visibleQueue.count) of \(m.queue.count) achievements" : "\(m.queue.count) achievements").font(.caption).foregroundStyle(.secondary) }
+                            HStack { Text("Queue").font(.headline);Spacer();Text("\(m.queue.count) achievements").font(.caption).foregroundStyle(.secondary) }
                             if m.queue.isEmpty { Text("Select achievements from Library, or load reference timing in Session Settings.").font(.subheadline).foregroundStyle(.secondary) }
-                            else {
-                                HStack(spacing:6) {
-                                    Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-                                    TextField("Search queue",text:$queueSearch).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search).accessibilityLabel("Search queue")
-                                    if !queueSearch.isEmpty { Button { queueSearch="" } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }.accessibilityLabel("Clear queue search") }
-                                }.font(.subheadline).padding(.horizontal,10).padding(.vertical,8).background(.quaternary,in:RoundedRectangle(cornerRadius:10))
-                                if visibleQueue.isEmpty { Text("No achievements in the queue match “\(queueSearch.trimmingCharacters(in:.whitespacesAndNewlines))”.").font(.subheadline).foregroundStyle(.secondary) }
-                            }
-                            ForEach(visibleQueue) { item in QueueRow(itemID:item.id); if item.id != visibleQueue.last?.id { Divider() } }
+                            ForEach(m.queue) { item in QueueRow(itemID:item.id); if item.id != m.queue.last?.id { Divider() } }
                         }.labsTile()
                     }.padding(14).frame(maxWidth:900).frame(maxWidth:.infinity)
                 }.scrollDismissesKeyboard(.interactively)
