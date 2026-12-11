@@ -67,6 +67,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var refreshingSignIn = false
     @Published var sessionStatus = ""
     @Published var eventTokenProbeStatus = ""
+    @Published var storeProbeResult = ""
     @Published var gamerpicStatus = ""
     /// Bumped whenever the account picture may have changed behind its
     /// (unchanging) URL, so profile-picture views refetch instead of
@@ -401,6 +402,17 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         pauseQueue(); if let queueTask { await queueTask.value }; await stopPresence(); generation = UUID()
         do { try SecureStore.remove(); await clearMicrosoftCookies(); account = nil; games = []; rows = []; queue = []; queueBook = SavedQueueBook(); pendingQueueItems = []; selectedGame = nil; baseCompleted = []; checkedCompletion = []; savedTotals = [:]; verifiedUnlocked = [:]; verifiedNames = [:]; verifiedPlatforms = [:]; titleDetails = [:]; playedHours = [:]; status = "Disconnected." }
         catch { self.error = "Could not remove the Keychain session." }
+    }
+    func probeStoreCollections() async {
+        guard let current = account, !busy else { return }; busy = true; defer { busy = false }
+        storeProbeResult = "Testing owned-games lookup…"
+        let version = generation
+        let result = await BrowserLogin(profile: .ios).probeStoreCollections(current) { rotated in
+            guard version == self.generation, self.account?.xuid == current.xuid else { throw CancellationError() }
+            var saved = rotated; saved.eventToken = self.account?.eventToken ?? rotated.eventToken; saved.eventTokenExpiresAt = self.account?.eventTokenExpiresAt ?? rotated.eventTokenExpiresAt; saved.eventTokenExpiryHash = self.account?.eventTokenExpiryHash ?? rotated.eventTokenExpiryHash
+            try self.saveAccount(saved)
+        }
+        if version == generation { storeProbeResult = result }
     }
     func refreshGames() async {
         guard let account, !busy else { return }; busy = true; defer { busy = false }; let version = generation

@@ -123,6 +123,69 @@ public final class BrowserLogin {
         result.eventTokenExpiresAt = expiry; result.eventTokenExpiryHash = EventTokenLifetime.fingerprint(result.eventToken)
         return result
     }
+    /// One-shot diagnostic: can this sign-in enumerate the account's Store
+    /// collection (owned products)? Mints an XSTS token for the Store relying
+    /// party from the remembered sign-in and asks the Collections service for
+    /// the first page. Returns a human-readable result; the only account
+    /// change is the refresh-token rotation, persisted through the caller.
+    public func probeStoreCollections(_ previous: Account, persistRotation: (Account) async throws -> Void) async -> String {
+        do {
+            guard profile == .ios, previous.loginProfile == profile.rawValue, let refresh = previous.refreshToken, !refresh.isEmpty else {
+                return "Needs a remembered Xbox iOS sign-in first."
+            }
+            var form = URLComponents(); form.queryItems = ["client_id":client,"scope":Self.scope,"refresh_token":refresh,"grant_type":"refresh_token"].map { URLQueryItem(name:$0.key,value:$0.value) }
+            let oauth = try await post("https://login.live.com/oauth20_token.srf",body:Data(form.percentEncodedQuery!.replacingOccurrences(of:"+",with:"%2B").utf8),form:true,stage:"Store probe: Microsoft renewal")
+            var rotated = previous
+            if let next = oauth["refresh_token"] as? String, !next.isEmpty { rotated.refreshToken = next }
+            try await persistRotation(rotated)
+            guard let access = oauth["access_token"] as? String, !access.isEmpty else { return "Microsoft returned no access token." }
+            let key = P256.Signing.PrivateKey(); let pub = key.publicKey.x963Representation
+            let proof = ["use":"sig","alg":"ES256","kty":"EC","crv":"P-256","x":Self.b64(pub.subdata(in:1..<33)),"y":Self.b64(pub.subdata(in:33..<65))]
+            func request(_ url: String, _ object: [String:Any], signed: Bool = false, stage: String) async throws -> [String:Any] {
+                let body = try JSON.data(object); var header: String?
+                if signed {
+                    var version = UInt32(1).bigEndian
+                    var timestamp = UInt64((Int64(Date().timeIntervalSince1970) + 11644473600) * 10000000).bigEndian
+                    let v = withUnsafeBytes(of:&version) { Data($0) }; let t = withUnsafeBytes(of:&timestamp) { Data($0) }
+                    var message = v; message.append(0); message.append(t); message.append(0)
+                    message.append(Data(("POST\0" + URL(string:url)!.path + "\0\0").utf8)); message.append(body); message.append(0)
+                    var bytes = v; bytes.append(t); bytes.append(try key.signature(for:message).rawRepresentation); header = bytes.base64EncodedString()
+                }
+                return try await post(url,body:body,signature:header,stage:stage)
+            }
+            func token(_ response: [String:Any]) throws -> String {
+                guard let value = response["Token"] as? String, !value.isEmpty else { throw LabsError.message("Missing Xbox authorization in Store probe.") }; return value
+            }
+            let device = try await request("https://device.auth.xboxlive.com/device/authenticate",["RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT","Properties":["AuthMethod":"ProofOfPossession","Id":"{\(UUID().uuidString)}","DeviceType":"iOS","Version":"0.0.0","ProofKey":proof,"SerialNumber":"{\(UUID().uuidString)}"]],signed:true,stage:"Store probe: device authorization")
+            let user = try await request("https://user.auth.xboxlive.com/user/authenticate",["RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT","Properties":["AuthMethod":"RPS","SiteName":"user.auth.xboxlive.com","RpsTicket":"t="+access]],stage:"Store probe: user authorization")
+            let properties: [String:Any] = ["SandboxId":"RETAIL","UserTokens":[try token(user)],"DeviceToken":try token(device)]
+            let store = try await request("https://xsts.auth.xboxlive.com/xsts/authorize",["RelyingParty":"http://mp.microsoft.com","TokenType":"JWT","Properties":properties],stage:"Store probe: Store authorization")
+            guard let claims = store["DisplayClaims"] as? [String:Any], let rows = claims["xui"] as? [[String:Any]], rows.count == 1, let hash = rows[0]["uhs"] as? String, !hash.isEmpty else { return "Store authorization returned no user identity." }
+            let authorization = "XBL3.0 x=\(hash);\(try token(store))"
+            let body: [String:Any] = ["maxPageSize":100,"excludeDuplicates":true,"market":"US","validityType":"All","beneficiaries":[["identityType":"xuid","identityValue":previous.xuid,"localTicketReference":"achievementlabs"]]]
+            var r = URLRequest(url: URL(string:"https://collections.mp.microsoft.com/v7.0/collections/query")!)
+            r.httpMethod = "POST"; r.timeoutInterval = 45; r.httpBody = try JSON.data(body)
+            r.setValue("application/json", forHTTPHeaderField:"Content-Type")
+            r.setValue(authorization, forHTTPHeaderField:"Authorization")
+            r.setValue(UUID().uuidString.replacingOccurrences(of:"-",with:"").uppercased() + ".0", forHTTPHeaderField:"MS-CV")
+            let (data,response) = try await session.data(for:r)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else {
+                let text = String(data:data.prefix(300),encoding:.utf8) ?? ""
+                return "Store token issued, but Collections answered HTTP \(status). \(text)"
+            }
+            let object = try JSON.object(data)
+            let items = object["items"] as? [[String:Any]] ?? []
+            let games = items.filter { JSON.string($0["productKind"]) == "Game" }
+            let gold = games.filter { ($0["licensingRequired"] as? Bool) == true }
+            let owned = games.filter { JSON.string($0["status"]) == "Active" && ($0["isTrial"] as? Bool) != true && JSON.string($0["skuType"]) != "Trial" && ($0["licensingRequired"] as? Bool) != true }
+            let ids = items.prefix(5).map { JSON.string($0["productId"]) }.filter { !$0.isEmpty }
+            let more = ((object["continuationToken"] as? String) ?? "").isEmpty == false
+            return "Collections OK: \(items.count) items on page 1\(more ? " (more pages exist)" : ""), \(games.count) games, \(owned.count) owned, \(gold.count) Games with Gold. First IDs: \(ids.joined(separator:", "))"
+        } catch {
+            return "Store probe failed: \(error.localizedDescription)"
+        }
+    }
     private func authorize(_ oauth: [String:Any]) async throws -> Account {
         guard let access = oauth["access_token"] as? String, !access.isEmpty else { throw LabsError.message("Microsoft did not return an access token.") }
         let key = P256.Signing.PrivateKey(); let pub = key.publicKey.x963Representation
