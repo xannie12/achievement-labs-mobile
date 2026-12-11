@@ -197,7 +197,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 var saved = next; saved.eventToken = account?.eventToken ?? next.eventToken
                 try saveAccount(saved); sessionStatus = "Remembered sign-in renewed."; return saved
             } catch {
-                sessionStatus = "Could not renew sign-in. A browser sign-in may be needed."; throw error
+                sessionStatus = "Could not renew sign-in. A browser sign-in may be needed."; freshSignInPending = true; throw error
             }
         }
         renewalTask = task
@@ -290,6 +290,9 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         } catch { self.error = error.localizedDescription }
     }
     @Published var browserPending = false
+    /// Set when remembered sign-in renewal is rejected, so Settings can
+    /// offer a fresh browser sign-in instead of dead-ending on the error.
+    @Published var freshSignInPending = false
     private var browserLogin: BrowserLogin?
     func beginBrowserLogin() -> URL? {
         guard !busy, !refreshingSignIn, !running, !presenceRunning else { return nil }

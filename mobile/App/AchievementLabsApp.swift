@@ -402,6 +402,21 @@ struct SettingsView: View {
             .onAppear { eventToken = m.account?.eventToken ?? "" }
             .onChange(of:m.account?.eventToken) { _,value in eventToken = value ?? "" }
             .onChange(of: m.account?.xuid) { _, _ in eventToken = m.account?.eventToken ?? "" }
+            .onChange(of: m.freshSignInPending) { _, _ in presentFreshSignInIfNeeded() }
+            .onChange(of: m.error) { _, _ in presentFreshSignInIfNeeded() }
+            .onChange(of: m.busy) { _, _ in presentFreshSignInIfNeeded() }
+            .onChange(of: m.refreshingSignIn) { _, _ in presentFreshSignInIfNeeded() }
+        }
+    }
+    /// When remembered sign-in renewal is rejected, present a fresh browser
+    /// sign-in as soon as the error alert is dismissed, instead of leaving
+    /// the saved account stuck behind the error.
+    private func presentFreshSignInIfNeeded() {
+        guard m.freshSignInPending, m.error == nil, !m.busy, !m.refreshingSignIn, !m.running, !m.presenceRunning, embeddedLogin == nil else { return }
+        m.freshSignInPending = false
+        if let url = m.beginBrowserLogin() {
+            if m.signInBrowser == "Safari" { advanced = true; signInURL = ""; openURL(url) }
+            else { embeddedLogin = SignInPage(url: url) }
         }
     }
     @ViewBuilder private var accountSettings: some View {
