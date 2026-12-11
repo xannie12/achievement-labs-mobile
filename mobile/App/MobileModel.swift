@@ -1132,7 +1132,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     }
     func scanCompletion() async {
         guard let account, !busy, !running else { return }; busy = true; scanningCompletion = true; defer { busy = false; scanningCompletion = false }; let version = generation
-        let pending = games.filter { !checkedCompletion.contains($0.id) }
+        let pending = games.filter { !checkedCompletion.contains($0.id) || verifiedUnlocked[$0.id] == nil }
         var failures = 0
         for (n,game) in pending.enumerated() {
             guard scanningCompletion, foreground, version == generation, !Task.isCancelled else { break }
