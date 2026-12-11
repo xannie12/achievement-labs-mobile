@@ -124,7 +124,6 @@ struct AchievementView: View {
     @State private var filter = "All"
     @State private var sort = "Name"
     @State private var expanded: [String: Bool] = [:]
-    @State private var dateSource = ""
     var loaded: Bool { m.selectedGame?.id == game.id }
     var visible: [Achievement] {
         guard loaded else { return [] }
@@ -156,19 +155,6 @@ struct AchievementView: View {
                 }.font(.caption)
                 Button("Unlock \(selected.count) selected together") { Task { await m.unlockTogether(m.rows.filter { selected.contains($0.id) },game:game) } }.disabled(selected.isEmpty || m.running || m.busy)
                 Button("Add \(selected.count) to queue") { m.enqueue(m.rows.filter { selected.contains($0.id) }, game: game) }.disabled(selected.isEmpty || m.running)
-                if m.rows.contains(where: { $0.eventBased }) {
-                    Toggle("Custom unlock date (event-based games only)", isOn: Binding(get: { m.customEventUnlockDate != nil }, set: { m.customEventUnlockDate = $0 ? Date() : nil })).disabled(m.busy || m.running)
-                    if let date = m.customEventUnlockDate {
-                        DatePicker("Unlock date", selection: Binding(get: { date }, set: { m.customEventUnlockDate = $0 }), in: ...Date(), displayedComponents: [.date, .hourAndMinute]).disabled(m.busy || m.running)
-                        Text("Event unlocks sent while this is set — directly or from the queue — are stamped with the chosen date instead of now. Title-managed games always record the actual unlock time; this does not apply to them.").font(.caption2).foregroundStyle(.secondary)
-                        TextField("Gamertag or XUID to copy a date from", text: $dateSource).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button("Copy date from profile") {
-                            if let first = m.rows.first(where: { selected.contains($0.id) && $0.eventBased }) { Task { await m.copyUnlockDate(fromProfile: dateSource, game: game, achievementID: first.id) } }
-                        }.disabled(dateSource.isEmpty || !selected.contains(where: { id in m.rows.first(where: { $0.id == id })?.eventBased == true }) || m.busy || m.running)
-                        Text("Copies only the date that profile unlocked the first selected achievement — the unlock itself lands on your own account, never theirs.").font(.caption2).foregroundStyle(.secondary)
-                        if !m.copiedDateStatus.isEmpty { Text(m.copiedDateStatus).font(.caption2).foregroundStyle(.secondary) }
-                    }
-                }
             }.listRowBackground(LabsGlassSurface())
             ForEach(groupNames, id: \.self) { group in
                 Section {
