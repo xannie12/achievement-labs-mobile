@@ -72,14 +72,19 @@ public struct XboxService {
         // from the tile key itself (the archive hosts the same image).
         let tile = settings.first { JSON.string($0["id"]) == "Xbox360Gamerpic" }.flatMap { JSON.string($0["value"]) }.flatMap { Xbox360Gamerpic.parseTileKey($0) }
         let publicPic = settings.first { JSON.string($0["id"]) == "PublicGamerpic" }.flatMap { JSON.string($0["value"]) } ?? ""
+        let publicResolved = Artwork.resolve(publicPic)
         let tileRaw = settings.first { JSON.string($0["id"]) == "Xbox360Gamerpic" }.flatMap { JSON.string($0["value"]) } ?? ""
         // A set 360 tile is what Xbox surfaces show for the profile, and
         // the raw modern-pic URL does not load for tile profiles (on
         // device it rendered as the placeholder while the Xbox app showed
-        // the tile) — so a parsed tile wins. Profiles without a tile keep
-        // the modern picture exactly as before.
+        // the tile) — so a parsed tile wins. Next is the public picture:
+        // for custom uploads GameDisplayPicRaw does not resolve to the
+        // picture Xbox shows, while PublicGamerpic carries it. Profiles
+        // with neither keep the raw modern picture exactly as before.
         if let tile {
             account.gamerpic = Xbox360Gamerpic.imageURL(titleID: tile.titleID, picID: tile.picID)
+        } else if let publicResolved {
+            account.gamerpic = publicResolved
         } else {
             account.gamerpic = rawPic
         }
@@ -89,7 +94,7 @@ public struct XboxService {
         let tileNote = tileRaw.isEmpty ? "none" : "\(tileRaw.prefix(8))…\(tileRaw.suffix(4)) (\(tileRaw.count) chars, parses: \(tile != nil))"
         let publicNote = publicPic.isEmpty ? "empty" : "\(publicPic.count) chars"
         let rawNote = rawPic == nil ? "none" : "url"
-        let shownNote = account.gamerpic == nil ? "nothing" : (account.gamerpic!.contains("xboxgamer.pics") ? "360 tile" : "modern pic")
+        let shownNote = account.gamerpic == nil ? "nothing" : (account.gamerpic!.contains("xboxgamer.pics") ? "360 tile" : (account.gamerpic == publicResolved ? "public pic" : "modern pic"))
         account.gamerpicDebug = "Settings: \(receivedIDs) · Tile: \(tileNote) · Public: \(publicNote) · Raw pic: \(rawNote) · Showing: \(shownNote)"
         account.gamerscore = settings.first { JSON.string($0["id"]) == "Gamerscore" }.map { JSON.string($0["value"]) }
         return account

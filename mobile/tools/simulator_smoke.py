@@ -32,7 +32,7 @@ atexit.register(cleanup)
 subprocess.run(['xcrun','simctl','shutdown','all'],check=False,timeout=60)
 subprocess.run(['xcrun','simctl','boot',device],check=True,timeout=60)
 print('Waiting for iOS 26 simulator boot',flush=True)
-subprocess.run(['xcrun','simctl','bootstatus',device,'-b'],check=True,timeout=300)
+subprocess.run(['xcrun','simctl','bootstatus',device,'-b'],check=True,timeout=600)
 app='mobile/simulator/Build/Products/Debug-iphonesimulator/AchievementLabsMobile.app'
 subprocess.run(['xcrun','simctl','install',device,app],check=True)
 try:

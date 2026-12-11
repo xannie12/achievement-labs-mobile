@@ -124,7 +124,6 @@ struct AchievementView: View {
     @State private var filter = "All"
     @State private var sort = "Name"
     @State private var expanded: [String: Bool] = [:]
-    @State private var dateSource = ""
     var loaded: Bool { m.selectedGame?.id == game.id }
     var visible: [Achievement] {
         guard loaded else { return [] }
@@ -156,19 +155,6 @@ struct AchievementView: View {
                 }.font(.caption)
                 Button("Unlock \(selected.count) selected together") { Task { await m.unlockTogether(m.rows.filter { selected.contains($0.id) },game:game) } }.disabled(selected.isEmpty || m.running || m.busy)
                 Button("Add \(selected.count) to queue") { m.enqueue(m.rows.filter { selected.contains($0.id) }, game: game) }.disabled(selected.isEmpty || m.running)
-                if m.rows.contains(where: { $0.eventBased }) {
-                    Toggle("Custom unlock date (event-based games only)", isOn: Binding(get: { m.customEventUnlockDate != nil }, set: { m.customEventUnlockDate = $0 ? Date() : nil })).disabled(m.busy || m.running)
-                    if let date = m.customEventUnlockDate {
-                        DatePicker("Unlock date", selection: Binding(get: { date }, set: { m.customEventUnlockDate = $0 }), in: ...Date(), displayedComponents: [.date, .hourAndMinute]).disabled(m.busy || m.running)
-                        Text("Event unlocks sent while this is set — directly or from the queue — are stamped with the chosen date instead of now. Title-managed games always record the actual unlock time; this does not apply to them.").font(.caption2).foregroundStyle(.secondary)
-                        TextField("Gamertag or XUID to copy a date from", text: $dateSource).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button("Copy date from profile") {
-                            if let first = m.rows.first(where: { selected.contains($0.id) && $0.eventBased }) { Task { await m.copyUnlockDate(fromProfile: dateSource, game: game, achievementID: first.id) } }
-                        }.disabled(dateSource.isEmpty || !selected.contains(where: { id in m.rows.first(where: { $0.id == id })?.eventBased == true }) || m.busy || m.running)
-                        Text("Copies only the date that profile unlocked the first selected achievement — the unlock itself lands on your own account, never theirs.").font(.caption2).foregroundStyle(.secondary)
-                        if !m.copiedDateStatus.isEmpty { Text(m.copiedDateStatus).font(.caption2).foregroundStyle(.secondary) }
-                    }
-                }
             }.listRowBackground(LabsGlassSurface())
             ForEach(groupNames, id: \.self) { group in
                 Section {
@@ -179,14 +165,14 @@ struct AchievementView: View {
                                     Button { if selected.contains(row.id) { selected.remove(row.id) } else { selected.insert(row.id) } } label: { Image(systemName: selected.contains(row.id) ? "checkmark.square.fill" : "square").font(.title3) }.disabled(m.running || m.unavailable(row, game: game) != nil).accessibilityLabel("Select \(row.name)")
                                     VStack(alignment: .leading,spacing: 5) { Text(row.name).font(.headline); Text(row.detail).font(.caption).foregroundStyle(.secondary) }
                                     Spacer(minLength: 6)
-                                    if row.unlocked { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Unlocked") }
+                                    if row.unlocked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(hex:"86D7AC")).accessibilityLabel("Unlocked") }
                                 }
                                 HStack { Text("ID \(row.id) · \(row.score)G").font(.caption2).foregroundStyle(.secondary); Spacer(); Button(row.unlocked ? "Retry" : "Unlock") { Task { await m.unlock(row, game: game) } }.buttonStyle(.bordered).disabled(m.busy || m.running || m.unavailable(row, game: game) != nil) }
                                 if let reason = m.unavailable(row, game: game) { Text(reason).font(.caption2).foregroundStyle(.secondary) }
                                 if let result = m.rowResults[row.id] { Text(result).font(.caption).foregroundStyle(.orange) }
                             }.padding(.vertical,6)
                         }
-                    } label: { Text(group).foregroundStyle(.green).font(.headline) }
+                    } label: { Text(group).foregroundStyle(Color(hex:"86D7AC")).font(.headline) }
                 }.listRowBackground(LabsGlassSurface())
             }
         }
@@ -339,7 +325,7 @@ struct PresenceSections: View {
                         Button("Stop",systemImage:"stop.fill",role:.destructive) { Task { await m.stopPresence() } }.disabled(!m.presenceRunning)
                     }.buttonStyle(.borderless)
                     Text(m.spoofStatus).font(.caption).foregroundStyle(.secondary)
-                    if m.extendedAudio.active { Text(m.extendedAudio.status).font(.caption).foregroundStyle(.green) }
+                    if m.extendedAudio.active { Text(m.extendedAudio.status).font(.caption).foregroundStyle(Color(hex:"86D7AC")) }
                     if m.continueSpoofInBackground || m.continueQueueInBackground { Text(m.extendedAudio.active ? m.extendedAudio.status : m.continuedQueue.status).font(.caption2).foregroundStyle(.secondary) }
                     }.activeSessionHighlight(m.presenceRunning)
                 }.listRowBackground(LabsGlassSurface())
@@ -402,6 +388,21 @@ struct SettingsView: View {
             .onAppear { eventToken = m.account?.eventToken ?? "" }
             .onChange(of:m.account?.eventToken) { _,value in eventToken = value ?? "" }
             .onChange(of: m.account?.xuid) { _, _ in eventToken = m.account?.eventToken ?? "" }
+            .onChange(of: m.freshSignInPending) { _, _ in presentFreshSignInIfNeeded() }
+            .onChange(of: m.error) { _, _ in presentFreshSignInIfNeeded() }
+            .onChange(of: m.busy) { _, _ in presentFreshSignInIfNeeded() }
+            .onChange(of: m.refreshingSignIn) { _, _ in presentFreshSignInIfNeeded() }
+        }
+    }
+    /// When remembered sign-in renewal is rejected, present a fresh browser
+    /// sign-in as soon as the error alert is dismissed, instead of leaving
+    /// the saved account stuck behind the error.
+    private func presentFreshSignInIfNeeded() {
+        guard m.freshSignInPending, m.error == nil, !m.busy, !m.refreshingSignIn, !m.running, !m.presenceRunning, embeddedLogin == nil else { return }
+        m.freshSignInPending = false
+        if let url = m.beginBrowserLogin() {
+            if m.signInBrowser == "Safari" { advanced = true; signInURL = ""; openURL(url) }
+            else { embeddedLogin = SignInPage(url: url) }
         }
     }
     @ViewBuilder private var accountSettings: some View {
@@ -438,14 +439,16 @@ struct SettingsView: View {
                     if m.account != nil { Button("Disconnect",role: .destructive) { Task { await m.disconnect() } }.disabled(m.busy) }
                 }.listRowBackground(LabsGlassSurface())
                 Section("Event token") {
-                    if reveal { TextField("Paste event token",text: $eventToken).textInputAutocapitalization(.never).autocorrectionDisabled() } else { SecureField("Paste event token",text: $eventToken).textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                    Button("Refresh event token now") { Task { await m.testMobileEventToken() } }.disabled(m.account == nil || m.busy || m.refreshingSignIn || m.running || m.presenceRunning)
+                    Text(m.eventTokenProbeStatus.isEmpty ? "After Xbox iOS browser sign-in with Remember sign-in enabled, the app requests an event token automatically on opening and before event actions. This button requests a fresh one now. PC transfer remains optional; an existing token is kept if issuance fails." : m.eventTokenProbeStatus).font(.caption).foregroundStyle(.secondary)
                     TimelineView(.periodic(from:Date(),by:60)) { context in Text(EventTokenLifetime.status(m.account,at:context.date)).font(.caption).foregroundStyle(.secondary) }
                     Text("Issued expiry is supplied by Xbox. A token can be rejected earlier; an unknown expiry does not mean it is valid.").font(.caption2).foregroundStyle(.secondary)
+                    DisclosureGroup("Manual / PC token") {
+                    if reveal { TextField("Paste event token",text: $eventToken).textInputAutocapitalization(.never).autocorrectionDisabled() } else { SecureField("Paste event token",text: $eventToken).textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled() }
                     Toggle("Show token", isOn: $reveal)
                     Button("Save event token") { m.saveEventToken(eventToken); eventToken = m.account?.eventToken ?? "" }.disabled(m.account == nil || eventToken.isEmpty || m.running || m.busy)
                     Button("Remove event token",role: .destructive) { m.removeEventToken(); eventToken = "" }.disabled(m.account == nil || m.running || m.busy)
-                    Button("Test & save mobile event token") { Task { await m.testMobileEventToken() } }.disabled(m.account == nil || m.busy || m.refreshingSignIn || m.running || m.presenceRunning)
-                    Text(m.eventTokenProbeStatus.isEmpty ? "Experimental: uses this device’s Xbox iOS browser sign-in. Requests token issuance only; no achievement events. An existing token is retained on failure." : m.eventTokenProbeStatus).font(.caption).foregroundStyle(.secondary)
+                    }
                     Text("Stored in the iOS Keychain for this device. Changing accounts clears the previous account's event token from the active session. Retrieval from other apps is not available.").font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(LabsGlassSurface())
     }

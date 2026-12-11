@@ -57,7 +57,7 @@ struct QueueView: View {
     }
     private var presenceTile:some View {
         VStack(alignment:.leading,spacing:10) {
-            HStack { Text("Spoofing").font(.headline);Spacer();Text(m.presenceRunning ? "Active" : "Stopped").font(.caption).foregroundStyle(m.presenceRunning ? Color.green : Color.secondary) }
+            HStack { Text("Spoofing").font(.headline);Spacer();Text(m.presenceRunning ? "Active" : "Stopped").font(.caption).foregroundStyle(m.presenceRunning ? Color(hex:"86D7AC") : Color.secondary) }
             HStack(alignment:.top) {
                 VStack(alignment:.leading,spacing:4) { Text("Session elapsed").font(.caption).foregroundStyle(.secondary);if let start=m.presenceStarted { Text(start,style:.timer).monospacedDigit().font(.title3) } else { Text("—").font(.title3) } }
                 Spacer()
