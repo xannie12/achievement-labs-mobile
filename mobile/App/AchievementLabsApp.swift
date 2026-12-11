@@ -483,8 +483,6 @@ struct SettingsView: View {
                     Text("Checked \(m.checkedCompletion.count) of \(m.games.count) titles").font(.caption)
                     Button("Scan unchecked titles, one at a time") { Task { await m.scanCompletion() } }.disabled(m.account == nil || m.busy || m.running || m.games.isEmpty)
                     if m.scanningCompletion { Button("Stop after current title",role:.destructive) { m.scanningCompletion = false } }
-                    Button("Test owned-games lookup") { Task { await m.probeStoreCollections() } }.disabled(m.account == nil || m.busy || m.running)
-                    if !m.storeProbeResult.isEmpty { Text(m.storeProbeResult).font(.caption2).foregroundStyle(.secondary).textSelection(.enabled) }
                     Text(m.status).font(.caption2).foregroundStyle(.secondary)
                 }.listRowBackground(LabsGlassSurface())
     }
