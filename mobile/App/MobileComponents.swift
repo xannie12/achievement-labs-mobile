@@ -1,22 +1,31 @@
 import SwiftUI
+import UIKit
 import LabsMobileCore
 
 struct GameArt: View {
     let url: String
     var size: CGFloat = 46
-    /// When this changes, the image is fetched again under a cache-busting
-    /// URL variant. Used for the account picture, whose URL stays the same
-    /// when the picture behind it changes (e.g. after setting a 360 tile).
+    /// When this changes, the image is fetched again, bypassing the local
+    /// cache. Used for the account picture, whose URL stays the same when
+    /// the picture behind it changes (e.g. after setting a 360 tile). The
+    /// URL itself is never modified: custom-upload picture URLs refuse
+    /// requests with extra query parameters appended, which left the Home
+    /// picture blank while the same URL loaded fine elsewhere.
     var reloadKey: Int = 0
-    private var effectiveURL: URL? {
-        guard reloadKey > 0, !url.isEmpty else { return URL(string:url) }
-        return URL(string: url + (url.contains("?") ? "&" : "?") + "alreload=\(reloadKey)")
-    }
+    @State private var loaded: UIImage?
     var body: some View {
-        AsyncImage(url:effectiveURL) { phase in
-            if let image = phase.image { image.resizable().scaledToFill() }
-            else { ZStack { Color.white.opacity(0.06); Image(systemName:"gamecontroller").foregroundStyle(.secondary) } }
-        }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:8)).id(reloadKey)
+        ZStack {
+            Color.white.opacity(0.06)
+            if let loaded { Image(uiImage:loaded).resizable().scaledToFill() }
+            else { Image(systemName:"gamecontroller").foregroundStyle(.secondary) }
+        }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:8))
+        .task(id:url + "|" + String(reloadKey)) {
+            guard !url.isEmpty, let target = URL(string:url) else { loaded = nil; return }
+            var request = URLRequest(url:target)
+            if reloadKey > 0 { request.cachePolicy = .reloadIgnoringLocalCacheData }
+            guard let (data,response) = try? await URLSession.shared.data(for:request), let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode), let image = UIImage(data:data) else { return }
+            loaded = image
+        }
     }
 }
 /// Same star-and-laurel geometry used by the desktop fork.
@@ -85,7 +94,7 @@ struct ProfileTile: View {
                 GameArt(url:m.account?.gamerpic ?? "",size:42).clipShape(Circle())
                 VStack(alignment:.leading,spacing:3) {
                     Text(m.account?.gamertag ?? "Connect your Xbox account").font(.headline).textSelection(.enabled)
-                    Text(m.account.map { ($0.gamerscore?.isEmpty == false ? $0.gamerscore! : "—") + " G" } ?? "Open Settings to sign in").font(.subheadline).foregroundStyle(.green)
+                    Text(m.account.map { ($0.gamerscore?.isEmpty == false ? $0.gamerscore! : "—") + " G" } ?? "Open Settings to sign in").font(.subheadline).foregroundStyle(Color(hex:"86D7AC"))
                 }
             }
             if m.account != nil {
@@ -108,7 +117,7 @@ struct SpoofSummary: View {
             if let game = m.gameForTitle(m.presenceTitle) { GameArt(url:game.image,size:32) }
             VStack(alignment:.leading,spacing:3) {
                 Text(m.gameForTitle(m.presenceTitle)?.name ?? "Title \(m.presenceTitle)").font(.caption.weight(.semibold)).lineLimit(1)
-                if let start = m.presenceStarted { Text(start,style:.timer).font(.caption.monospacedDigit()).foregroundStyle(.green) }
+                if let start = m.presenceStarted { Text(start,style:.timer).font(.caption.monospacedDigit()).foregroundStyle(Color(hex:"86D7AC")) }
                 else { Text(m.presenceRunning ? "Connecting…" : "Stopped").font(.caption2).foregroundStyle(.secondary) }
             }
             Spacer()

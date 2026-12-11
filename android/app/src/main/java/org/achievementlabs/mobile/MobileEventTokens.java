@@ -6,7 +6,7 @@ import java.security.spec.ECGenParameterSpec;
 import java.time.Instant;
 import java.util.*;
 
-/** Explicit authentication-only probe. Never calls presence, achievements or the event collector. */
+/** Authentication-only event-token issuance. Never calls presence, achievements or the event collector. */
 final class MobileEventTokens {
  interface Transport {
   JSONObject refresh(String token)throws Exception;
@@ -31,8 +31,19 @@ final class MobileEventTokens {
   JSONArray rows=(JSONArray)value;if(rows.length()!=1)throw new Failure("Ambiguous Xbox identity. Existing event token retained.");return rows.getJSONObject(0);
  }
  static String token(JSONObject response)throws Exception{Object raw=response.opt("Token");String value=raw instanceof String?(String)raw:"";if(value.isEmpty()||value.length()>131072)throw new Failure("Missing or oversized Xbox authorization.");return value;}
- static JSONObject acquire(JSONObject previous,OAuth.Rotation rotation,String version,Transport t)throws Exception{
-  String refresh=previous.optString("refreshToken");if(refresh.isEmpty()||!"Microsoft browser".equals(previous.optString("loginProfile")))throw new Failure("Sign in with Microsoft on this device first. PC QR/manual sessions cannot run this test.");
+ static boolean eligible(JSONObject account){return account!=null&&"Microsoft browser".equals(account.optString("loginProfile"))&&OAuth.CLIENT.equals(account.optString("oauthClientId"))&&!account.optString("refreshToken").isEmpty();}
+ static boolean needsRefresh(JSONObject account)throws Exception{if(account==null)return false;if(account.optString("eventToken").isEmpty())return true;String expiry=EventTokenLifetime.expiry(account);return !expiry.isEmpty()&&!Instant.parse(expiry).isAfter(Instant.now().plusSeconds(300));}
+ static JSONObject sisu(Transport t,String access,String deviceToken,JSONObject proof,KeyPair key,String relyingParty)throws Exception{
+  JSONObject body=new JSONObject().put("AccessToken","t="+access).put("AppId",OAuth.CLIENT).put("DeviceToken",deviceToken).put("Sandbox","RETAIL").put("SiteName","user.auth.xboxlive.com").put("UseModernGamertag",true).put("RelyingParty",relyingParty).put("ProofKey",proof).put("TokenType","JWT");
+  return post(t,"https://sisu.xboxlive.com/authorize",body,key,"Xbox SISU authorization");
+ }
+ static JSONObject ticket(Transport t,JSONObject response,String deviceToken,String relyingParty)throws Exception{
+  JSONObject grant=response.optJSONObject("AuthorizationToken");if(grant!=null&&!grant.optString("Token").isEmpty())return grant;
+  JSONObject user=response.optJSONObject("UserToken");if(user==null)throw new Failure("Xbox SISU returned no user token. Existing event token retained.");
+  return post(t,"https://xsts.auth.xboxlive.com/xsts/authorize",new JSONObject().put("RelyingParty",relyingParty).put("TokenType","JWT").put("Properties",new JSONObject().put("SandboxId","RETAIL").put("UserTokens",new JSONArray().put(token(user))).put("DeviceToken",deviceToken)),null,"Xbox XSTS fallback");
+ }
+ static JSONObject acquire(JSONObject previous,OAuth.Rotation rotation,Transport t)throws Exception{
+  String refresh=previous.optString("refreshToken");if(!eligible(previous))throw new Failure("Sign in with Microsoft on this device again to use automatic event tokens. PC QR/manual and older browser sessions cannot mint one.");
   JSONObject oauth;
   try{oauth=t.refresh(refresh);}catch(Net.HttpFailure e){throw new Failure("Microsoft renewal refused (HTTP "+e.status+"). Sign in again. Existing event token retained.");}
   catch(Exception e){throw new Failure("Microsoft renewal could not complete. Existing event token retained.");}
@@ -41,17 +52,16 @@ final class MobileEventTokens {
   Object rawAccess=oauth.opt("access_token");String access=rawAccess instanceof String?(String)rawAccess:"";if(access.isEmpty())throw new Failure("Microsoft returned no access token.");
   KeyPairGenerator gen=KeyPairGenerator.getInstance("EC");gen.initialize(new ECGenParameterSpec("secp256r1"));KeyPair key=gen.generateKeyPair();ECPublicKey pub=(ECPublicKey)key.getPublic();
   JSONObject proof=new JSONObject().put("use","sig").put("alg","ES256").put("kty","EC").put("crv","P-256").put("x",OAuth.url64(OAuth.fixed(pub.getW().getAffineX()))).put("y",OAuth.url64(OAuth.fixed(pub.getW().getAffineY())));
-  JSONObject device=post(t,"https://device.auth.xboxlive.com/device/authenticate",new JSONObject().put("RelyingParty","http://auth.xboxlive.com").put("TokenType","JWT").put("Properties",new JSONObject().put("AuthMethod","ProofOfPossession").put("Id","{"+UUID.randomUUID()+"}").put("DeviceType","Android").put("Version",version).put("ProofKey",proof).put("SerialNumber","{"+UUID.randomUUID()+"}")),key,"Xbox mobile device authorization");
-  JSONObject user=post(t,"https://user.auth.xboxlive.com/user/authenticate",new JSONObject().put("RelyingParty","http://auth.xboxlive.com").put("TokenType","JWT").put("Properties",new JSONObject().put("AuthMethod","RPS").put("SiteName","user.auth.xboxlive.com").put("RpsTicket","t="+access)),null,"Xbox user authorization");
-  JSONObject properties=new JSONObject().put("SandboxId","RETAIL").put("UserTokens",new JSONArray().put(token(user))).put("DeviceToken",token(device));
-  JSONObject identity=post(t,"https://xsts.auth.xboxlive.com/xsts/authorize",new JSONObject().put("RelyingParty","http://xboxlive.com").put("TokenType","JWT").put("Properties",properties),null,"Xbox identity authorization");
+  JSONObject device=post(t,"https://device.auth.xboxlive.com/device/authenticate",new JSONObject().put("RelyingParty","http://auth.xboxlive.com").put("TokenType","JWT").put("Properties",new JSONObject().put("AuthMethod","ProofOfPossession").put("Id","{"+UUID.randomUUID()+"}").put("DeviceType","iOS").put("Version","0.0.0").put("ProofKey",proof)),key,"Xbox mobile device authorization");
+  String deviceToken=token(device);
+  JSONObject identity=ticket(t,sisu(t,access,deviceToken,proof,key,"http://xboxlive.com"),deviceToken,"http://xboxlive.com");
   JSONObject id=claim(identity);String hash=id.optString("uhs");if(hash.isEmpty())throw new Failure("Xbox returned no user identity.");
   JSONObject verified;
   try{verified=t.connect(Core.token("XBL3.0 x="+hash+";"+token(identity),false));}
   catch(Net.HttpFailure e){throw new Failure("Xbox profile verification refused (HTTP "+e.status+"). Existing event token retained.");}
   catch(Exception e){throw new Failure("Xbox profile verification could not complete. Existing event token retained.");}
   if(!previous.getString("xuid").equals(verified.getString("xuid"))||(!id.optString("xid").isEmpty()&&!previous.getString("xuid").equals(id.optString("xid"))))throw new Failure("Xbox account mismatch. Existing account and event token retained.");
-  JSONObject events=post(t,"https://xsts.auth.xboxlive.com/xsts/authorize",new JSONObject().put("RelyingParty","http://events.xboxlive.com").put("TokenType","JWT").put("Properties",properties),null,"Xbox event-token authorization");
+  JSONObject events=ticket(t,sisu(t,access,deviceToken,proof,key,"http://events.xboxlive.com"),deviceToken,"http://events.xboxlive.com");
   JSONObject eventId=claim(events);if(!hash.equals(eventId.optString("uhs"))||(!eventId.optString("xid").isEmpty()&&!previous.getString("xuid").equals(eventId.optString("xid"))))throw new Failure("Event account mismatch. Existing event token retained.");
   Instant expiry;try{expiry=Instant.parse(events.getString("NotAfter"));}catch(Exception e){throw new Failure("Event-token expiry missing or invalid. Existing token retained.");}
   if(!expiry.isAfter(Instant.now().plusSeconds(60)))throw new Failure("Event token already expiring. Existing token retained.");

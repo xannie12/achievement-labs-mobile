@@ -165,14 +165,14 @@ struct AchievementView: View {
                                     Button { if selected.contains(row.id) { selected.remove(row.id) } else { selected.insert(row.id) } } label: { Image(systemName: selected.contains(row.id) ? "checkmark.square.fill" : "square").font(.title3) }.disabled(m.running || m.unavailable(row, game: game) != nil).accessibilityLabel("Select \(row.name)")
                                     VStack(alignment: .leading,spacing: 5) { Text(row.name).font(.headline); Text(row.detail).font(.caption).foregroundStyle(.secondary) }
                                     Spacer(minLength: 6)
-                                    if row.unlocked { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Unlocked") }
+                                    if row.unlocked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(hex:"86D7AC")).accessibilityLabel("Unlocked") }
                                 }
                                 HStack { Text("ID \(row.id) · \(row.score)G").font(.caption2).foregroundStyle(.secondary); Spacer(); Button(row.unlocked ? "Retry" : "Unlock") { Task { await m.unlock(row, game: game) } }.buttonStyle(.bordered).disabled(m.busy || m.running || m.unavailable(row, game: game) != nil) }
                                 if let reason = m.unavailable(row, game: game) { Text(reason).font(.caption2).foregroundStyle(.secondary) }
                                 if let result = m.rowResults[row.id] { Text(result).font(.caption).foregroundStyle(.orange) }
                             }.padding(.vertical,6)
                         }
-                    } label: { Text(group).foregroundStyle(.green).font(.headline) }
+                    } label: { Text(group).foregroundStyle(Color(hex:"86D7AC")).font(.headline) }
                 }.listRowBackground(LabsGlassSurface())
             }
         }
@@ -325,7 +325,7 @@ struct PresenceSections: View {
                         Button("Stop",systemImage:"stop.fill",role:.destructive) { Task { await m.stopPresence() } }.disabled(!m.presenceRunning)
                     }.buttonStyle(.borderless)
                     Text(m.spoofStatus).font(.caption).foregroundStyle(.secondary)
-                    if m.extendedAudio.active { Text(m.extendedAudio.status).font(.caption).foregroundStyle(.green) }
+                    if m.extendedAudio.active { Text(m.extendedAudio.status).font(.caption).foregroundStyle(Color(hex:"86D7AC")) }
                     if m.continueSpoofInBackground || m.continueQueueInBackground { Text(m.extendedAudio.active ? m.extendedAudio.status : m.continuedQueue.status).font(.caption2).foregroundStyle(.secondary) }
                     }.activeSessionHighlight(m.presenceRunning)
                 }.listRowBackground(LabsGlassSurface())
@@ -439,14 +439,16 @@ struct SettingsView: View {
                     if m.account != nil { Button("Disconnect",role: .destructive) { Task { await m.disconnect() } }.disabled(m.busy) }
                 }.listRowBackground(LabsGlassSurface())
                 Section("Event token") {
-                    if reveal { TextField("Paste event token",text: $eventToken).textInputAutocapitalization(.never).autocorrectionDisabled() } else { SecureField("Paste event token",text: $eventToken).textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                    Button("Refresh event token now") { Task { await m.testMobileEventToken() } }.disabled(m.account == nil || m.busy || m.refreshingSignIn || m.running || m.presenceRunning)
+                    Text(m.eventTokenProbeStatus.isEmpty ? "After Xbox iOS browser sign-in with Remember sign-in enabled, the app requests an event token automatically on opening and before event actions. This button requests a fresh one now. PC transfer remains optional; an existing token is kept if issuance fails." : m.eventTokenProbeStatus).font(.caption).foregroundStyle(.secondary)
                     TimelineView(.periodic(from:Date(),by:60)) { context in Text(EventTokenLifetime.status(m.account,at:context.date)).font(.caption).foregroundStyle(.secondary) }
                     Text("Issued expiry is supplied by Xbox. A token can be rejected earlier; an unknown expiry does not mean it is valid.").font(.caption2).foregroundStyle(.secondary)
+                    DisclosureGroup("Manual / PC token") {
+                    if reveal { TextField("Paste event token",text: $eventToken).textInputAutocapitalization(.never).autocorrectionDisabled() } else { SecureField("Paste event token",text: $eventToken).textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled() }
                     Toggle("Show token", isOn: $reveal)
                     Button("Save event token") { m.saveEventToken(eventToken); eventToken = m.account?.eventToken ?? "" }.disabled(m.account == nil || eventToken.isEmpty || m.running || m.busy)
                     Button("Remove event token",role: .destructive) { m.removeEventToken(); eventToken = "" }.disabled(m.account == nil || m.running || m.busy)
-                    Button("Test & save mobile event token") { Task { await m.testMobileEventToken() } }.disabled(m.account == nil || m.busy || m.refreshingSignIn || m.running || m.presenceRunning)
-                    Text(m.eventTokenProbeStatus.isEmpty ? "Experimental: uses this device’s Xbox iOS browser sign-in. Requests token issuance only; no achievement events. An existing token is retained on failure." : m.eventTokenProbeStatus).font(.caption).foregroundStyle(.secondary)
+                    }
                     Text("Stored in the iOS Keychain for this device. Changing accounts clears the previous account's event token from the active session. Retrieval from other apps is not available.").font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(LabsGlassSurface())
     }

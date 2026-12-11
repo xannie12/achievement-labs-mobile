@@ -78,13 +78,22 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @AppStorage("rememberSignIn") var rememberSignIn = true
     @AppStorage("signInBrowser") var signInBrowser = "In app"
     private var renewalTask: Task<Account,Error>?
+    private var lastEventTokenAttempt: Date = .distantPast
     @Published var spoofStatus = "No heartbeat sent."
     @Published var playedHours: [String:Double] = [:]
     @Published var titleDetails: [String:Game] = [:]
     @Published var checkedCompletion = Set<String>()
     @Published var scanningCompletion = false
-    @AppStorage("loginProfile") var loginProfile = LoginProfile.desktop.rawValue
+    @AppStorage("loginProfile") var loginProfile = LoginProfile.ios.rawValue
     private var savedTotals: [String:Int] = [:]
+    private var verifiedUnlocked: [String:Int] = [:]
+    private var verifiedNames: [String:String] = [:]
+    private var verifiedPlatforms: [String:[String]] = [:]
+    private var verifiedArt: [String:String] = [:]
+    private func saveCompletionCache() {
+        guard let url = completionURL else { return }
+        try? JSONEncoder().encode(CompletionCache(mythic:baseCompleted,checked:checkedCompletion,totals:savedTotals,unlocked:verifiedUnlocked,names:verifiedNames,platforms:verifiedPlatforms,art:verifiedArt)).write(to:url,options:[.atomic,.completeFileProtection])
+    }
     let api: XboxService = {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--ui-preview=") }) {
@@ -168,7 +177,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         if EventTokenLifetime.expiry(next) == nil { next.eventTokenExpiresAt=nil;next.eventTokenExpiryHash=nil }
         if rememberSignIn { try SecureStore.save(JSONEncoder().encode(next),allowBackground:continueQueueInBackground || continueSpoofInBackground) }
         else { next.refreshToken = nil; try SecureStore.remove() }
-        if account?.xuid != next.xuid { eventTokenProbeStatus = ""; gamerpicStatus = "" }
+        if account?.xuid != next.xuid { eventTokenProbeStatus = ""; gamerpicStatus = ""; lastEventTokenAttempt = .distantPast }
         account = next
     }
     private func authorizedAccount(force: Bool = false) async throws -> Account {
@@ -286,53 +295,20 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             }
         } catch { self.error = error.localizedDescription }
     }
-    /// Automatic event-token refresh for event-based unlocks.
-    ///
-    /// The saved token is reused while its issued expiry is still in the
-    /// future. A missing or expired token is re-issued through the same
-    /// acquisition flow as the manual "Test & save" button, using the
-    /// remembered Xbox iOS sign-in. The previous token is retained on
-    /// failure, and no achievement event is sent by this call.
-    private var eventTokenTask: Task<Account, Error>?
-    private func eventTokenNeedsRefresh(_ account: Account) -> Bool {
-        if account.eventToken.isEmpty { return true }
-        guard let expiry = EventTokenLifetime.expiry(account) else { return false }
-        return expiry <= Date().addingTimeInterval(60)
+    private func eventTokenNeedsRefresh(_ current: Account) -> Bool {
+        if current.eventToken.isEmpty { return true }
+        return EventTokenLifetime.expiry(current).map { $0 <= Date().addingTimeInterval(300) } ?? false
     }
-    func ensureEventToken() async throws -> Account {
+    private func refreshMobileEventToken(force: Bool = false) async throws -> Account {
         guard let current = account else { throw LabsError.message("Connect your Xbox account first.") }
-        guard eventTokenNeedsRefresh(current) else { return current }
-        guard rememberSignIn, current.loginProfile == LoginProfile.ios.rawValue, current.refreshToken?.isEmpty == false else {
-            throw LabsError.message("Sign in with Xbox iOS and Remember sign-in enabled on this device first. PC QR/manual sessions cannot run this test.")
+        guard foreground, rememberSignIn, current.loginProfile == LoginProfile.ios.rawValue, current.refreshToken?.isEmpty == false else {
+            throw LabsError.message("Sign in with Xbox iOS and Remember sign-in enabled on this device to request an event token.")
         }
-        if let eventTokenTask { return try await eventTokenTask.value }
-        let version = generation
-        let task = Task { @MainActor [self] () async throws -> Account in
-            defer { eventTokenTask = nil }
-            let next = try await BrowserLogin(profile: .ios).acquireEventToken(current) { rotated in
-                guard version == self.generation, self.account?.xuid == current.xuid, self.rememberSignIn else { throw CancellationError() }
-                var saved = rotated; saved.eventToken = self.account?.eventToken ?? rotated.eventToken
-                try self.saveAccount(saved)
-            }
-            guard version == generation, account?.xuid == current.xuid, rememberSignIn else { throw CancellationError() }
-            try saveAccount(next)
-            eventTokenProbeStatus = "Microsoft issued a matching event token; saved securely. No achievement events were sent. Collector acceptance is not tested."
-            return next
-        }
-        eventTokenTask = task
-        do { return try await task.value }
-        catch {
-            eventTokenProbeStatus = ((error as? LabsError)?.errorDescription.map { $0 + " Existing event token retained." }) ?? "Mobile event-token refresh could not complete. Existing event token retained."
-            throw error
-        }
-    }
-    func testMobileEventToken() async {
-        guard !busy, !refreshingSignIn, !running, !presenceRunning, let current = account else { return }
-        guard rememberSignIn, current.loginProfile == LoginProfile.ios.rawValue, current.refreshToken?.isEmpty == false else {
-            eventTokenProbeStatus = "Sign in with Xbox iOS and Remember sign-in enabled on this device first. PC QR/manual sessions cannot run this test."; return
-        }
-        busy = true; refreshingSignIn = true; defer { busy = false }
-        eventTokenProbeStatus = "Requesting mobile event-token authorization… No achievement events are sent."
+        if !force && (!eventTokenNeedsRefresh(current) || Date().timeIntervalSince(lastEventTokenAttempt) < 600) { return current }
+        if let renewalTask { return try await renewalTask.value }
+        lastEventTokenAttempt = Date()
+        refreshingSignIn = true
+        eventTokenProbeStatus = "Requesting event-token authorization… No achievement events are sent."
         let version = generation
         let task = Task { @MainActor [self] () async throws -> Account in
             defer { renewalTask = nil; refreshingSignIn = false }
@@ -345,10 +321,22 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             try saveAccount(next); return next
         }
         renewalTask = task
-        do { _ = try await task.value; eventTokenProbeStatus = "Microsoft issued a matching event token; saved securely. No achievement events were sent. Collector acceptance is not tested." }
-        catch is CancellationError { eventTokenProbeStatus = "Test cancelled. No event token was replaced." }
-        catch let problem as LabsError { eventTokenProbeStatus = (problem.errorDescription ?? "Authorization failed.") + " Existing event token retained." }
-        catch { eventTokenProbeStatus = "Mobile event-token test could not complete. Existing event token retained. No achievement events were sent." }
+        do {
+            let next = try await task.value
+            eventTokenProbeStatus = "Microsoft issued a matching event token; saved securely. No achievement events were sent."
+            return next
+        } catch {
+            eventTokenProbeStatus = "Event-token request failed: " + error.localizedDescription + " Existing event token retained."
+            throw error
+        }
+    }
+    /// The fork's original call sites (the post-sign-in prefetch and the
+    /// manual send path) go through the same refresh as everything else.
+    func ensureEventToken() async throws -> Account { try await refreshMobileEventToken() }
+    func testMobileEventToken() async {
+        guard !busy, !refreshingSignIn, !running, !presenceRunning else { return }
+        busy = true; defer { busy = false }
+        _ = try? await refreshMobileEventToken(force: true)
     }
     func saveEventToken(_ input: String) {
         guard var current = account, !running, !busy else { return }
@@ -396,19 +384,43 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         busy = true; defer { busy = false }
         browserLogin = nil; browserPending = false; generation = UUID(); renewalTask?.cancel()
         pauseQueue(); if let queueTask { await queueTask.value }; await stopPresence(); generation = UUID()
-        do { try SecureStore.remove(); await clearMicrosoftCookies(); account = nil; games = []; rows = []; queue = []; queueBook = SavedQueueBook(); pendingQueueItems = []; selectedGame = nil; baseCompleted = []; checkedCompletion = []; savedTotals = [:]; titleDetails = [:]; playedHours = [:]; status = "Disconnected." }
+        do { try SecureStore.remove(); await clearMicrosoftCookies(); account = nil; games = []; rows = []; queue = []; queueBook = SavedQueueBook(); pendingQueueItems = []; selectedGame = nil; baseCompleted = []; checkedCompletion = []; savedTotals = [:]; verifiedUnlocked = [:]; verifiedNames = [:]; verifiedPlatforms = [:]; verifiedArt = [:]; titleDetails = [:]; playedHours = [:]; status = "Disconnected." }
         catch { self.error = "Could not remove the Keychain session." }
     }
     func refreshGames() async {
         guard let account, !busy else { return }; busy = true; defer { busy = false }; let version = generation
         status = "Downloading library…"
         do { let loaded = try await readWithAccount { try await api.games($0) }; guard version == generation else { return }; games = loaded.map(withTotal)
+            // App-added rows: titles the achievements service has verified
+            // unlocks for but title history has no entry for (unlocked
+            // without being played) are listed from the saved name and
+            // counts, so they appear in the Library like any other title.
+            // They carry no last-played date, so they stay out of
+            // "Recently played"; once title history gains the title, its
+            // own row replaces this one.
+            let known = Set(games.map(\.id))
+            let extras = verifiedUnlocked.filter { !known.contains($0.key) && $0.value > 0 }.compactMap { (id,count) -> Game? in
+                guard let name = verifiedNames[id], let total = savedTotals[id] else { return nil }
+                return try? Game(["titleId":id,"name":name,"devices":verifiedPlatforms[id] ?? [],"displayImage":verifiedArt[id] ?? "","achievement":["currentAchievements":count,"totalAchievements":total]])
+            }
+            if !extras.isEmpty { games += extras }
+            // One-time Store lookup fills in box art for app-added rows;
+            // the URL is cached with the completion data, so later
+            // refreshes skip the lookup.
+            var artChanged = false
+            for extra in extras where extra.image.isEmpty {
+                guard version == generation else { break }
+                if let candidates = try? await StoreArtwork.lookup(extra.id), let url = StoreArtwork.best(candidates,width:200,height:200), let i = games.firstIndex(where: { $0.id == extra.id }) {
+                    games[i].image = url.absoluteString; verifiedArt[extra.id] = url.absoluteString; artChanged = true
+                }
+            }
+            if artChanged { saveCompletionCache() }
             do { let credentials = self.account ?? account
                 var profile = try await api.connect(credentials.authorization)
                 guard profile.xuid == credentials.xuid else { throw LabsError.message("Profile identity changed.") }
                 profile.eventToken = credentials.eventToken; profile.loginProfile = credentials.loginProfile; profile.refreshToken = credentials.refreshToken; profile.authorizationExpiresAt = credentials.authorizationExpiresAt; try saveAccount(profile); profileArtVersion += 1 }
             catch { status = "Library loaded; profile details could not refresh." }
-            lastLibraryRefresh = Date(); status = "Loaded \(loaded.count) titles." }
+            lastLibraryRefresh = Date(); status = "Loaded \(games.count) titles." }
         catch { self.error = error.localizedDescription; status = "Refresh failed; previous library retained." }
     }
     func load(_ game: Game) async {
@@ -451,6 +463,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         }
         if let reason = unavailable(row, game: game) { throw LabsError.message(reason) }
         if row.eventBased {
+            guard !account.eventToken.isEmpty else { throw LabsError.message("Sign in on this device to request an event token.") }
+            if let expiry = EventTokenLifetime.expiry(account), expiry <= Date() { throw LabsError.message("The event token expired. Open the app to refresh it before sending an event.") }
             guard let catalogue else { throw LabsError.message("Catalogue unavailable.") }
             let bodies = try catalogue.payloads(title: game.id, achievement: row.id, xuid: active.xuid)
             for body in bodies { try Task.checkCancellation(); guard foreground || (allowBackground && queueBackgroundAllowed) else { throw CancellationError() }; try await api.sendEvent(body, account: active,route:.windows) }
@@ -461,13 +475,9 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         guard account != nil, !busy, !running, foreground, !selected.isEmpty else { return }
         busy = true; defer { busy = false }
         do {
-            if selected.contains(where: \.eventBased) {
-                // Give event achievements a token to unlock with before
-                // filtering: without this, a missing or expired token
-                // silently drops them from the selection.
-                do { _ = try await ensureEventToken() } catch { self.error = error.localizedDescription }
-            }
-            let active = try await authorizedAccount()
+            _ = try await authorizedAccount()
+            if selected.contains(where: \.eventBased), account != nil { _ = try? await refreshMobileEventToken() }
+            guard let active = account else { throw LabsError.message("Connect your Xbox account first.") }
             let eligible = selected.filter { unavailable($0,game:game) == nil }
             // Concurrent achievements, but ordered event recipes within each achievement.
             for start in stride(from:0,to:eligible.count,by:3) {
@@ -675,7 +685,9 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                     try Task.checkCancellation()
                     self.queue[index].status = "Submitting"; self.nextAction = nil; self.updateSessionCard()
                     guard self.saveQueue() else { throw LabsError.message("Queue could not be saved; action was not sent.") }
-                    let active = try await self.authorizedAccount(); try Task.checkCancellation()
+                    _ = try await self.authorizedAccount(); try Task.checkCancellation()
+                    if row.eventBased, self.foreground { _ = try? await self.refreshMobileEventToken() }
+                    guard let active = self.account else { throw LabsError.message("Connect your Xbox account first.") }
                     let fresh = try await self.api.achievements(item.game,account:active)
                     if fresh.contains(where:{ $0.id == row.id && $0.unlocked }) { self.queue[index].status = "Already unlocked"; self.saveQueue(); continue }
                     submitted = true; try await self.send(row, game: item.game, account: active, allowBackground:true)
@@ -941,7 +953,15 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     }
     func hasMythic(_ game: Game) -> Bool { catalogue?.isHub(game) != true && (baseCompleted.contains(game.id) || game.complete) }
     var mythicCount: Int { games.filter(hasMythic).count }
-    var libraryAchievements: Int { games.reduce(0) { $0 + $1.unlocked } }
+    var libraryAchievements: Int {
+        // The headline total counts what the achievements service has
+        // verified, not just title history: titles unlocked without being
+        // played may have no history entry at all, and history counts lag
+        // the service for the ones that do.
+        let inLibrary = games.reduce(0) { $0 + max($1.unlocked, verifiedUnlocked[$1.id] ?? 0) }
+        let outside = verifiedUnlocked.filter { entry in !games.contains { $0.id == entry.key } }.values.reduce(0, +)
+        return inLibrary + outside
+    }
     func lookupTitle(_ id: String) async {
         guard let account, JSON.numeric(id) else { return }; let version = generation
         if let game = gameForTitle(id), !game.image.isEmpty { titleDetails[id] = game; return }
@@ -991,10 +1011,12 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         #endif
         guard foreground, !running, !presenceRunning else { return }
         if lifecycleRunning {
+            if !busy, let account, eventTokenNeedsRefresh(account) { _ = try? await refreshMobileEventToken() }
             if forceLibrary, autoRefreshLibrary, account != nil, !busy { await refreshGames() }
             return
         }
         lifecycleRunning = true; defer { lifecycleRunning = false }
+        if !busy, let account, eventTokenNeedsRefresh(account) { _ = try? await refreshMobileEventToken() }
         if autoRefreshLibrary, account != nil, !busy, forceLibrary || Date().timeIntervalSince(lastLibraryRefresh) > 60 { await refreshGames() }
         // With no catalog yet there is no event data at all, so retry every minute regardless of the auto-sync setting.
         let catalogMissing = catalogue?.isEmpty == true
@@ -1097,29 +1119,39 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         selectedTab = (page == "queue" || page == "session-settings") ? 1 : page == "spoof" ? 1 : page == "xbox360" ? 5 : page.hasPrefix("settings") ? 3 : page == "home" ? 4 : 0
     }
     #endif
-    private struct CompletionCache: Codable { var mythic: Set<String>; var checked: Set<String>; var totals: [String:Int] }
+    private struct CompletionCache: Codable { var mythic: Set<String>; var checked: Set<String>; var totals: [String:Int]; var unlocked: [String:Int] = [:]; var names: [String:String] = [:]; var platforms: [String:[String]] = [:]; var art: [String:String] = [:] }
     private var completionURL: URL? { account.map { directory.appendingPathComponent("completion-\($0.xuid).json") } }
     private func loadCompletion() {
-        baseCompleted = []; checkedCompletion = []; savedTotals = [:]
+        baseCompleted = []; checkedCompletion = []; savedTotals = [:]; verifiedUnlocked = [:]; verifiedNames = [:]; verifiedPlatforms = [:]; verifiedArt = [:]
         guard let url = completionURL, let data = try? Data(contentsOf:url), let saved = try? JSONDecoder().decode(CompletionCache.self,from:data) else { return }
-        baseCompleted = saved.mythic; checkedCompletion = saved.checked; savedTotals = saved.totals
+        baseCompleted = saved.mythic; checkedCompletion = saved.checked; savedTotals = saved.totals; verifiedUnlocked = saved.unlocked; verifiedNames = saved.names; verifiedPlatforms = saved.platforms; verifiedArt = saved.art
     }
     private func rememberCompletion(_ loaded: [Achievement], game: Game) {
         guard !loaded.isEmpty, !game.legacy || loaded.filter(\.unlocked).count >= game.unlocked else { return }
-        checkedCompletion.insert(game.id); savedTotals[game.id] = loaded.count
+        checkedCompletion.insert(game.id); savedTotals[game.id] = loaded.count; verifiedUnlocked[game.id] = loaded.filter(\.unlocked).count
+        // Remember how this title presented itself so a title with no
+        // title-history entry can still be listed (see refreshGames). The
+        // "Title <id>" placeholder from a direct ID lookup never replaces
+        // a real name.
+        if game.name != "Title \(game.id)" { verifiedNames[game.id] = game.name }
+        if !game.platforms.isEmpty { verifiedPlatforms[game.id] = game.platforms }
         if catalogue?.baseComplete(loaded,game:game) == true { baseCompleted.insert(game.id) }
         guard let url = completionURL else { return }
-        do { try JSONEncoder().encode(CompletionCache(mythic:baseCompleted,checked:checkedCompletion,totals:savedTotals)).write(to:url,options:[.atomic,.completeFileProtection]) }
+        do { try JSONEncoder().encode(CompletionCache(mythic:baseCompleted,checked:checkedCompletion,totals:savedTotals,unlocked:verifiedUnlocked,names:verifiedNames,platforms:verifiedPlatforms,art:verifiedArt)).write(to:url,options:[.atomic,.completeFileProtection]) }
         catch { self.error = "Could not save completion indicators." }
     }
     private func withTotal(_ input: Game) -> Game {
         var game = catalogue?.applyingTotal(input) ?? input
         if game.total <= 0, let total = savedTotals[game.id], total >= game.unlocked { game.total = total }
+        // Title history trails the achievements service (badly for titles
+        // unlocked without being played), so a count the app has verified
+        // from the service itself wins whenever it is higher.
+        if let verified = verifiedUnlocked[game.id], verified > game.unlocked { game.unlocked = verified }
         return game
     }
     func scanCompletion() async {
         guard let account, !busy, !running else { return }; busy = true; scanningCompletion = true; defer { busy = false; scanningCompletion = false }; let version = generation
-        let pending = games.filter { !checkedCompletion.contains($0.id) }
+        let pending = games.filter { !checkedCompletion.contains($0.id) || verifiedUnlocked[$0.id] == nil }
         var failures = 0
         for (n,game) in pending.enumerated() {
             guard scanningCompletion, foreground, version == generation, !Task.isCancelled else { break }

@@ -12,4 +12,4 @@ __pycache__/
 *.ipa
 *.xcarchive/
 
-App/Assets.xcassets/
+App/Assets.xcassets/AppIcon.appiconset/

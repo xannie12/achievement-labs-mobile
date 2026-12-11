@@ -26,9 +26,9 @@ struct HomeView: View {
                             shortcut("Xbox 360",icon:"externaldrive",tab:5)
                         }.buttonStyle(.borderless)
                     }.listRowBackground(LabsGlassSurface())
-                    if !m.games.isEmpty {
+                    if m.games.contains(where: { !$0.lastPlayed.isEmpty }) {
                         Section("Recently played") {
-                            ForEach(Array(m.games.sorted { $0.lastPlayed > $1.lastPlayed }.prefix(3))) { game in
+                            ForEach(Array(m.games.filter { !$0.lastPlayed.isEmpty }.sorted { $0.lastPlayed > $1.lastPlayed }.prefix(3))) { game in
                                 NavigationLink { AchievementView(game:game) } label: { LibraryGameRow(game:game) }
                             }
                         }.listRowBackground(LabsGlassSurface())
@@ -67,13 +67,18 @@ struct HomeProfileHero: View {
     private let columns = [GridItem(.flexible()),GridItem(.flexible())]
     var body: some View {
         VStack(alignment:.leading,spacing:20) {
+            Image("BrandWordmark")
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth:280,alignment:.leading)
+                .accessibilityLabel("Achievement Labs")
             HStack(spacing:16) {
                 GameArt(url:m.account?.gamerpic ?? "",size:80,reloadKey:m.profileArtVersion).clipShape(Circle())
                 VStack(alignment:.leading,spacing:5) {
                     Text(m.account == nil ? "Achievement Labs" : "Welcome back").font(.subheadline).foregroundStyle(.secondary)
                     Text(m.account?.gamertag ?? "Your Xbox homepage").font(.title2.bold()).textSelection(.enabled)
                     if let account = m.account {
-                        Text((account.gamerscore?.isEmpty == false ? account.gamerscore! : "—") + " G").font(.title.bold()).foregroundStyle(.green).monospacedDigit()
+                        Text((account.gamerscore?.isEmpty == false ? account.gamerscore! : "—") + " G").font(.title.bold()).foregroundStyle(Color(hex:"86D7AC")).monospacedDigit()
                     }
                 }
             }
@@ -92,6 +97,6 @@ struct HomeProfileHero: View {
         VStack(alignment:.leading,spacing:8) {
             Label(title,systemImage:icon).font(.caption).foregroundStyle(.secondary)
             Text(value).font(.title.bold()).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
-        }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(Color.green.opacity(0.07),in:RoundedRectangle(cornerRadius:14))
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(Color(hex:"86D7AC").opacity(0.07),in:RoundedRectangle(cornerRadius:14))
     }
 }

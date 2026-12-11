@@ -9,8 +9,8 @@ import LabsMobileCore
     @Published var oled = UserDefaults.standard.bool(forKey:"appearance.oled") { didSet { save("oled",oled) } }
     @Published var transparency = UserDefaults.standard.object(forKey:"appearance.transparency") as? Double ?? 0.16 { didSet { save("transparency",transparency) } }
     @Published var blur = UserDefaults.standard.object(forKey:"appearance.blur") as? Double ?? 0.6 { didSet { save("blur",blur) } }
-    @Published var tint = UserDefaults.standard.string(forKey:"appearance.tint") ?? "34594C" { didSet { save("tint",tint) } }
-    @Published var accent = UserDefaults.standard.string(forKey:"appearance.accent") ?? "80E69E" { didSet { save("accent",accent) } }
+    @Published var tint = UserDefaults.standard.string(forKey:"appearance.tint") ?? "111E27" { didSet { save("tint",tint) } }
+    @Published var accent = UserDefaults.standard.string(forKey:"appearance.accent") ?? "86D7AC" { didSet { save("accent",accent) } }
     @Published var background = UserDefaults.standard.string(forKey:"appearance.background") ?? "game" { didSet { save("background",background) } }
     @Published var persistent = UserDefaults.standard.object(forKey:"appearance.persistent") as? Bool ?? true { didSet { save("persistent",persistent) } }
     @Published var fit = UserDefaults.standard.bool(forKey:"appearance.fit") { didSet { save("fit",fit) } }
@@ -21,7 +21,7 @@ import LabsMobileCore
     private func save(_ key:String,_ value:Any) { UserDefaults.standard.set(value,forKey:"appearance."+key) }
     var accentColor: Color { Color(hex:accent) }
     var accentInk: Color {
-        let hex:UInt64 = UInt64(accent,radix:16) ?? 0x80E69E
+        let hex:UInt64 = UInt64(accent,radix:16) ?? 0x86D7AC
         let red = Double((hex >> 16) & 255) / 255.0
         let green = Double((hex >> 8) & 255) / 255.0
         let blue = Double(hex & 255) / 255.0
@@ -92,7 +92,7 @@ struct LabsBackdrop: View {
             let selected = StoreArtwork.best((art.candidates[a.title] ?? []).filter { !art.failedImages.contains($0.url.absoluteString) },width:geometry.size.width,height:geometry.size.height) ?? StoreArtwork.secureURL(m.gameForTitle(a.title)?.image ?? "")
             let image = a.background == "custom" ? custom : selected.flatMap { art.images[$0.absoluteString] }
             ZStack {
-                (a.oled ? Color.black : Color(red:0.035,green:0.075,blue:0.085))
+                (a.oled ? Color.black : Color(hex:"102330"))
                 if show, let image {
                     Image(uiImage:image).resizable().aspectRatio(contentMode:a.fit ? .fit : .fill)
                         .frame(width:geometry.size.width,height:geometry.size.height).clipped().blur(radius:a.artBlur)
@@ -126,8 +126,8 @@ struct LabsGlassSurface:View {
     var body:some View {
         ZStack {
             if a.glass && !a.oled && !reduceTransparency { AdjustableBlur(intensity:a.blur) }
-            (a.oled ? Color.black : Color(red:0.07,green:0.13,blue:0.15)).opacity(a.glass && !a.oled && !reduceTransparency ? 1-a.transparency : 1)
-            if !a.oled { a.tintColor.opacity(0.14) }; if highlight { Color.green.opacity(0.1) }
+            (a.oled ? Color.black : a.tintColor).opacity(a.glass && !a.oled && !reduceTransparency ? 1-a.transparency : 1)
+            if highlight { a.accentColor.opacity(0.1) }
         }.clipShape(RoundedRectangle(cornerRadius:17)).overlay { RoundedRectangle(cornerRadius:17).strokeBorder(.white.opacity(0.12),lineWidth:0.5) }
     }
 }

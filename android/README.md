@@ -1,6 +1,6 @@
-# Achievement Labs Android 0.6.8
+# Achievement Labs Android 0.8.0
 
-> Experimental mobile event-token test: see [test instructions](../docs/mobile-event-token-test.md). Public fork .15 remains unchanged. Successful token issuance and acceptance by the event collector are separate checks.
+> On-device event-token issuance: see [behavior and test notes](../docs/mobile-event-token-test.md). Successful token issuance and acceptance by the event collector are separate checks.
 
 Standalone Android app. App updates and downloads come from [Achievement-Labs/achievement-labs](https://github.com/Achievement-Labs/achievement-labs-mobile/releases). Feature contributions are submitted upstream.
 
