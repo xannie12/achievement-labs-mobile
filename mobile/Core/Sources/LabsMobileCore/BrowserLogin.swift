@@ -159,29 +159,53 @@ public final class BrowserLogin {
             let device = try await request("https://device.auth.xboxlive.com/device/authenticate",["RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT","Properties":["AuthMethod":"ProofOfPossession","Id":"{\(UUID().uuidString)}","DeviceType":"iOS","Version":"0.0.0","ProofKey":proof,"SerialNumber":"{\(UUID().uuidString)}"]],signed:true,stage:"Store probe: device authorization")
             let user = try await request("https://user.auth.xboxlive.com/user/authenticate",["RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT","Properties":["AuthMethod":"RPS","SiteName":"user.auth.xboxlive.com","RpsTicket":"t="+access]],stage:"Store probe: user authorization")
             let properties: [String:Any] = ["SandboxId":"RETAIL","UserTokens":[try token(user)],"DeviceToken":try token(device)]
-            let store = try await request("https://xsts.auth.xboxlive.com/xsts/authorize",["RelyingParty":"http://mp.microsoft.com","TokenType":"JWT","Properties":properties],stage:"Store probe: Store authorization")
-            guard let claims = store["DisplayClaims"] as? [String:Any], let rows = claims["xui"] as? [[String:Any]], rows.count == 1, let hash = rows[0]["uhs"] as? String, !hash.isEmpty else { return "Store authorization returned no user identity." }
-            let authorization = "XBL3.0 x=\(hash);\(try token(store))"
-            let body: [String:Any] = ["maxPageSize":100,"excludeDuplicates":true,"market":"US","validityType":"All","beneficiaries":[["identityType":"xuid","identityValue":previous.xuid,"localTicketReference":"achievementlabs"]]]
-            var r = URLRequest(url: URL(string:"https://collections.mp.microsoft.com/v7.0/collections/query")!)
-            r.httpMethod = "POST"; r.timeoutInterval = 45; r.httpBody = try JSON.data(body)
-            r.setValue("application/json", forHTTPHeaderField:"Content-Type")
-            r.setValue(authorization, forHTTPHeaderField:"Authorization")
-            r.setValue(UUID().uuidString.replacingOccurrences(of:"-",with:"").uppercased() + ".0", forHTTPHeaderField:"MS-CV")
-            let (data,response) = try await session.data(for:r)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard status == 200 else {
-                let text = String(data:data.prefix(300),encoding:.utf8) ?? ""
-                return "Store token issued, but Collections answered HTTP \(status). \(text)"
+            // Try each Store relying party in turn and report every outcome.
+            // The authorization refusal (with its XErr) is as informative as
+            // a success, and the parties fail for different reasons.
+            var lines: [String] = []
+            for rp in ["http://mp.microsoft.com","http://licensing.xboxlive.com"] {
+                let short = rp.hasPrefix("http://mp") ? "Store RP" : "Licensing RP"
+                var xr = URLRequest(url: URL(string:"https://xsts.auth.xboxlive.com/xsts/authorize")!)
+                xr.httpMethod = "POST"; xr.timeoutInterval = 45
+                xr.httpBody = try JSON.data(["RelyingParty":rp,"TokenType":"JWT","Properties":properties])
+                xr.setValue("application/json", forHTTPHeaderField:"Content-Type")
+                xr.setValue("1", forHTTPHeaderField:"x-xbl-contract-version")
+                let (xdata,xresponse) = try await session.data(for:xr)
+                let xstatus = (xresponse as? HTTPURLResponse)?.statusCode ?? 0
+                let xobject = try? JSON.object(xdata)
+                guard xstatus == 200, let storeToken = xobject?["Token"] as? String, !storeToken.isEmpty,
+                      let claims = xobject?["DisplayClaims"] as? [String:Any], let rows = claims["xui"] as? [[String:Any]], rows.count == 1,
+                      let hash = rows[0]["uhs"] as? String, !hash.isEmpty else {
+                    let xerr = (xobject?["XErr"] as? NSNumber)?.stringValue ?? "?"
+                    let message = (xobject?["Message"] as? String) ?? (String(data:xdata.prefix(200),encoding:.utf8) ?? "")
+                    lines.append("\(short): authorization HTTP \(xstatus), XErr \(xerr). \(message)")
+                    continue
+                }
+                let authorization = "XBL3.0 x=\(hash);\(storeToken)"
+                let body: [String:Any] = ["maxPageSize":100,"excludeDuplicates":true,"market":"US","validityType":"All","beneficiaries":[["identityType":"xuid","identityValue":previous.xuid,"localTicketReference":"achievementlabs"]]]
+                var r = URLRequest(url: URL(string:"https://collections.mp.microsoft.com/v7.0/collections/query")!)
+                r.httpMethod = "POST"; r.timeoutInterval = 45; r.httpBody = try JSON.data(body)
+                r.setValue("application/json", forHTTPHeaderField:"Content-Type")
+                r.setValue(authorization, forHTTPHeaderField:"Authorization")
+                r.setValue(UUID().uuidString.replacingOccurrences(of:"-",with:"").uppercased() + ".0", forHTTPHeaderField:"MS-CV")
+                let (data,response) = try await session.data(for:r)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard status == 200 else {
+                    let text = String(data:data.prefix(300),encoding:.utf8) ?? ""
+                    lines.append("\(short): token issued, Collections HTTP \(status). \(text)")
+                    continue
+                }
+                let object = try JSON.object(data)
+                let items = object["items"] as? [[String:Any]] ?? []
+                let games = items.filter { JSON.string($0["productKind"]) == "Game" }
+                let gold = games.filter { ($0["licensingRequired"] as? Bool) == true }
+                let owned = games.filter { JSON.string($0["status"]) == "Active" && ($0["isTrial"] as? Bool) != true && JSON.string($0["skuType"]) != "Trial" && ($0["licensingRequired"] as? Bool) != true }
+                let ids = items.prefix(5).map { JSON.string($0["productId"]) }.filter { !$0.isEmpty }
+                let more = ((object["continuationToken"] as? String) ?? "").isEmpty == false
+                lines.append("\(short): Collections OK: \(items.count) items on page 1\(more ? " (more pages exist)" : ""), \(games.count) games, \(owned.count) owned, \(gold.count) Games with Gold. First IDs: \(ids.joined(separator:", "))")
+                return lines.joined(separator:"\n")
             }
-            let object = try JSON.object(data)
-            let items = object["items"] as? [[String:Any]] ?? []
-            let games = items.filter { JSON.string($0["productKind"]) == "Game" }
-            let gold = games.filter { ($0["licensingRequired"] as? Bool) == true }
-            let owned = games.filter { JSON.string($0["status"]) == "Active" && ($0["isTrial"] as? Bool) != true && JSON.string($0["skuType"]) != "Trial" && ($0["licensingRequired"] as? Bool) != true }
-            let ids = items.prefix(5).map { JSON.string($0["productId"]) }.filter { !$0.isEmpty }
-            let more = ((object["continuationToken"] as? String) ?? "").isEmpty == false
-            return "Collections OK: \(items.count) items on page 1\(more ? " (more pages exist)" : ""), \(games.count) games, \(owned.count) owned, \(gold.count) Games with Gold. First IDs: \(ids.joined(separator:", "))"
+            return lines.joined(separator:"\n")
         } catch {
             return "Store probe failed: \(error.localizedDescription)"
         }

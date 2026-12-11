@@ -89,6 +89,11 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     private var verifiedUnlocked: [String:Int] = [:]
     private var verifiedNames: [String:String] = [:]
     private var verifiedPlatforms: [String:[String]] = [:]
+    private var verifiedArt: [String:String] = [:]
+    private func saveCompletionCache() {
+        guard let url = completionURL else { return }
+        try? JSONEncoder().encode(CompletionCache(mythic:baseCompleted,checked:checkedCompletion,totals:savedTotals,unlocked:verifiedUnlocked,names:verifiedNames,platforms:verifiedPlatforms,art:verifiedArt)).write(to:url,options:[.atomic,.completeFileProtection])
+    }
     let api: XboxService = {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--ui-preview=") }) {
@@ -400,7 +405,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         busy = true; defer { busy = false }
         browserLogin = nil; browserPending = false; generation = UUID(); renewalTask?.cancel()
         pauseQueue(); if let queueTask { await queueTask.value }; await stopPresence(); generation = UUID()
-        do { try SecureStore.remove(); await clearMicrosoftCookies(); account = nil; games = []; rows = []; queue = []; queueBook = SavedQueueBook(); pendingQueueItems = []; selectedGame = nil; baseCompleted = []; checkedCompletion = []; savedTotals = [:]; verifiedUnlocked = [:]; verifiedNames = [:]; verifiedPlatforms = [:]; titleDetails = [:]; playedHours = [:]; status = "Disconnected." }
+        do { try SecureStore.remove(); await clearMicrosoftCookies(); account = nil; games = []; rows = []; queue = []; queueBook = SavedQueueBook(); pendingQueueItems = []; selectedGame = nil; baseCompleted = []; checkedCompletion = []; savedTotals = [:]; verifiedUnlocked = [:]; verifiedNames = [:]; verifiedPlatforms = [:]; verifiedArt = [:]; titleDetails = [:]; playedHours = [:]; status = "Disconnected." }
         catch { self.error = "Could not remove the Keychain session." }
     }
     func probeStoreCollections() async {
@@ -428,9 +433,20 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             let known = Set(games.map(\.id))
             let extras = verifiedUnlocked.filter { !known.contains($0.key) && $0.value > 0 }.compactMap { (id,count) -> Game? in
                 guard let name = verifiedNames[id], let total = savedTotals[id] else { return nil }
-                return try? Game(["titleId":id,"name":name,"devices":verifiedPlatforms[id] ?? [],"achievement":["currentAchievements":count,"totalAchievements":total]])
+                return try? Game(["titleId":id,"name":name,"devices":verifiedPlatforms[id] ?? [],"displayImage":verifiedArt[id] ?? "","achievement":["currentAchievements":count,"totalAchievements":total]])
             }
             if !extras.isEmpty { games += extras }
+            // One-time Store lookup fills in box art for app-added rows;
+            // the URL is cached with the completion data, so later
+            // refreshes skip the lookup.
+            var artChanged = false
+            for extra in extras where extra.image.isEmpty {
+                guard version == generation else { break }
+                if let candidates = try? await StoreArtwork.lookup(extra.id), let url = StoreArtwork.best(candidates,width:200,height:200), let i = games.firstIndex(where: { $0.id == extra.id }) {
+                    games[i].image = url.absoluteString; verifiedArt[extra.id] = url.absoluteString; artChanged = true
+                }
+            }
+            if artChanged { saveCompletionCache() }
             do { let credentials = self.account ?? account
                 var profile = try await api.connect(credentials.authorization)
                 guard profile.xuid == credentials.xuid else { throw LabsError.message("Profile identity changed.") }
@@ -1133,12 +1149,12 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         selectedTab = (page == "queue" || page == "session-settings") ? 1 : page == "spoof" ? 1 : page == "xbox360" ? 5 : page.hasPrefix("settings") ? 3 : page == "home" ? 4 : 0
     }
     #endif
-    private struct CompletionCache: Codable { var mythic: Set<String>; var checked: Set<String>; var totals: [String:Int]; var unlocked: [String:Int] = [:]; var names: [String:String] = [:]; var platforms: [String:[String]] = [:] }
+    private struct CompletionCache: Codable { var mythic: Set<String>; var checked: Set<String>; var totals: [String:Int]; var unlocked: [String:Int] = [:]; var names: [String:String] = [:]; var platforms: [String:[String]] = [:]; var art: [String:String] = [:] }
     private var completionURL: URL? { account.map { directory.appendingPathComponent("completion-\($0.xuid).json") } }
     private func loadCompletion() {
-        baseCompleted = []; checkedCompletion = []; savedTotals = [:]; verifiedUnlocked = [:]; verifiedNames = [:]; verifiedPlatforms = [:]
+        baseCompleted = []; checkedCompletion = []; savedTotals = [:]; verifiedUnlocked = [:]; verifiedNames = [:]; verifiedPlatforms = [:]; verifiedArt = [:]
         guard let url = completionURL, let data = try? Data(contentsOf:url), let saved = try? JSONDecoder().decode(CompletionCache.self,from:data) else { return }
-        baseCompleted = saved.mythic; checkedCompletion = saved.checked; savedTotals = saved.totals; verifiedUnlocked = saved.unlocked; verifiedNames = saved.names; verifiedPlatforms = saved.platforms
+        baseCompleted = saved.mythic; checkedCompletion = saved.checked; savedTotals = saved.totals; verifiedUnlocked = saved.unlocked; verifiedNames = saved.names; verifiedPlatforms = saved.platforms; verifiedArt = saved.art
     }
     private func rememberCompletion(_ loaded: [Achievement], game: Game) {
         guard !loaded.isEmpty, !game.legacy || loaded.filter(\.unlocked).count >= game.unlocked else { return }
@@ -1151,7 +1167,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         if !game.platforms.isEmpty { verifiedPlatforms[game.id] = game.platforms }
         if catalogue?.baseComplete(loaded,game:game) == true { baseCompleted.insert(game.id) }
         guard let url = completionURL else { return }
-        do { try JSONEncoder().encode(CompletionCache(mythic:baseCompleted,checked:checkedCompletion,totals:savedTotals,unlocked:verifiedUnlocked,names:verifiedNames,platforms:verifiedPlatforms)).write(to:url,options:[.atomic,.completeFileProtection]) }
+        do { try JSONEncoder().encode(CompletionCache(mythic:baseCompleted,checked:checkedCompletion,totals:savedTotals,unlocked:verifiedUnlocked,names:verifiedNames,platforms:verifiedPlatforms,art:verifiedArt)).write(to:url,options:[.atomic,.completeFileProtection]) }
         catch { self.error = "Could not save completion indicators." }
     }
     private func withTotal(_ input: Game) -> Game {

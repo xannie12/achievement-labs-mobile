@@ -26,9 +26,9 @@ struct HomeView: View {
                             shortcut("Xbox 360",icon:"externaldrive",tab:5)
                         }.buttonStyle(.borderless)
                     }.listRowBackground(LabsGlassSurface())
-                    if !m.games.isEmpty {
+                    if m.games.contains(where: { !$0.lastPlayed.isEmpty }) {
                         Section("Recently played") {
-                            ForEach(Array(m.games.sorted { $0.lastPlayed > $1.lastPlayed }.prefix(3))) { game in
+                            ForEach(Array(m.games.filter { !$0.lastPlayed.isEmpty }.sorted { $0.lastPlayed > $1.lastPlayed }.prefix(3))) { game in
                                 NavigationLink { AchievementView(game:game) } label: { LibraryGameRow(game:game) }
                             }
                         }.listRowBackground(LabsGlassSurface())
