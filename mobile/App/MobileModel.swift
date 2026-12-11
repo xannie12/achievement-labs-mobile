@@ -85,6 +85,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var scanningCompletion = false
     @AppStorage("loginProfile") var loginProfile = LoginProfile.desktop.rawValue
     private var savedTotals: [String:Int] = [:]
+    private var verifiedUnlocked: [String:Int] = [:]
     let api: XboxService = {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--ui-preview=") }) {
@@ -396,7 +397,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         busy = true; defer { busy = false }
         browserLogin = nil; browserPending = false; generation = UUID(); renewalTask?.cancel()
         pauseQueue(); if let queueTask { await queueTask.value }; await stopPresence(); generation = UUID()
-        do { try SecureStore.remove(); await clearMicrosoftCookies(); account = nil; games = []; rows = []; queue = []; queueBook = SavedQueueBook(); pendingQueueItems = []; selectedGame = nil; baseCompleted = []; checkedCompletion = []; savedTotals = [:]; titleDetails = [:]; playedHours = [:]; status = "Disconnected." }
+        do { try SecureStore.remove(); await clearMicrosoftCookies(); account = nil; games = []; rows = []; queue = []; queueBook = SavedQueueBook(); pendingQueueItems = []; selectedGame = nil; baseCompleted = []; checkedCompletion = []; savedTotals = [:]; verifiedUnlocked = [:]; titleDetails = [:]; playedHours = [:]; status = "Disconnected." }
         catch { self.error = "Could not remove the Keychain session." }
     }
     func refreshGames() async {
@@ -941,7 +942,15 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     }
     func hasMythic(_ game: Game) -> Bool { catalogue?.isHub(game) != true && (baseCompleted.contains(game.id) || game.complete) }
     var mythicCount: Int { games.filter(hasMythic).count }
-    var libraryAchievements: Int { games.reduce(0) { $0 + $1.unlocked } }
+    var libraryAchievements: Int {
+        // The headline total counts what the achievements service has
+        // verified, not just title history: titles unlocked without being
+        // played may have no history entry at all, and history counts lag
+        // the service for the ones that do.
+        let inLibrary = games.reduce(0) { $0 + max($1.unlocked, verifiedUnlocked[$1.id] ?? 0) }
+        let outside = verifiedUnlocked.filter { entry in !games.contains { $0.id == entry.key } }.values.reduce(0, +)
+        return inLibrary + outside
+    }
     func lookupTitle(_ id: String) async {
         guard let account, JSON.numeric(id) else { return }; let version = generation
         if let game = gameForTitle(id), !game.image.isEmpty { titleDetails[id] = game; return }
@@ -1097,24 +1106,28 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         selectedTab = (page == "queue" || page == "session-settings") ? 1 : page == "spoof" ? 1 : page == "xbox360" ? 5 : page.hasPrefix("settings") ? 3 : page == "home" ? 4 : 0
     }
     #endif
-    private struct CompletionCache: Codable { var mythic: Set<String>; var checked: Set<String>; var totals: [String:Int] }
+    private struct CompletionCache: Codable { var mythic: Set<String>; var checked: Set<String>; var totals: [String:Int]; var unlocked: [String:Int] = [:] }
     private var completionURL: URL? { account.map { directory.appendingPathComponent("completion-\($0.xuid).json") } }
     private func loadCompletion() {
-        baseCompleted = []; checkedCompletion = []; savedTotals = [:]
+        baseCompleted = []; checkedCompletion = []; savedTotals = [:]; verifiedUnlocked = [:]
         guard let url = completionURL, let data = try? Data(contentsOf:url), let saved = try? JSONDecoder().decode(CompletionCache.self,from:data) else { return }
-        baseCompleted = saved.mythic; checkedCompletion = saved.checked; savedTotals = saved.totals
+        baseCompleted = saved.mythic; checkedCompletion = saved.checked; savedTotals = saved.totals; verifiedUnlocked = saved.unlocked
     }
     private func rememberCompletion(_ loaded: [Achievement], game: Game) {
         guard !loaded.isEmpty, !game.legacy || loaded.filter(\.unlocked).count >= game.unlocked else { return }
-        checkedCompletion.insert(game.id); savedTotals[game.id] = loaded.count
+        checkedCompletion.insert(game.id); savedTotals[game.id] = loaded.count; verifiedUnlocked[game.id] = loaded.filter(\.unlocked).count
         if catalogue?.baseComplete(loaded,game:game) == true { baseCompleted.insert(game.id) }
         guard let url = completionURL else { return }
-        do { try JSONEncoder().encode(CompletionCache(mythic:baseCompleted,checked:checkedCompletion,totals:savedTotals)).write(to:url,options:[.atomic,.completeFileProtection]) }
+        do { try JSONEncoder().encode(CompletionCache(mythic:baseCompleted,checked:checkedCompletion,totals:savedTotals,unlocked:verifiedUnlocked)).write(to:url,options:[.atomic,.completeFileProtection]) }
         catch { self.error = "Could not save completion indicators." }
     }
     private func withTotal(_ input: Game) -> Game {
         var game = catalogue?.applyingTotal(input) ?? input
         if game.total <= 0, let total = savedTotals[game.id], total >= game.unlocked { game.total = total }
+        // Title history trails the achievements service (badly for titles
+        // unlocked without being played), so a count the app has verified
+        // from the service itself wins whenever it is higher.
+        if let verified = verifiedUnlocked[game.id], verified > game.unlocked { game.unlocked = verified }
         return game
     }
     func scanCompletion() async {
