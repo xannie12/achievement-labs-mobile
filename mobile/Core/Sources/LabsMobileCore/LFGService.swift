@@ -31,7 +31,7 @@ public struct LFGService {
             let scid = JSON.string(sessionRef["scid"])
             let name = JSON.string(sessionRef["name"])
             guard !scid.isEmpty, !name.isEmpty else { return nil }
-            let template = JSON.string(sessionRef["template"])
+            let template = JSON.string(sessionRef["templateName"] ?? sessionRef["template"])
             guard template.isEmpty || template == "global(lfg)" else { return nil }
             let info = handle["relatedInfo"] as? [String: Any] ?? [:]
             let description = JSON.string(info["description"] ?? handle["description"])
@@ -44,7 +44,7 @@ public struct LFGService {
     public func search(scid: String, account: Account) async throws -> [LFGPost] {
         let value = scid.trimmingCharacters(in: .whitespacesAndNewlines)
         guard UUID(uuidString: value) != nil else { throw LabsError.message("Enter a valid SCID (a UUID) for the game.") }
-        let data = try await service.toolRequest("\(base)/handles/query?include=relatedInfo", account: account, version: "107", method: "POST", body: ["type": "search", "scid": value])
+        let data = try await service.toolRequest("\(base)/handles/query?include=relatedInfo", account: account, version: "107", method: "POST", body: ["type": "search", "scid": value, "templateName": "global(lfg)", "filter": "session/roles/lfg/confirmed/needs gt 0", "orderBy": "suggestedLfg desc", "followed": false, "includeScheduled": true, "communicatePermissionRequired": true])
         return try parsePosts(data)
     }
 
@@ -64,7 +64,7 @@ public struct LFGService {
             "members": ["me": ["constants": ["system": ["xuid": account.xuid, "initialize": true], "custom": [:]], "properties": ["system": ["active": true], "custom": [:]]]]
         ]
         _ = try await service.toolRequest("\(base)/serviceconfigs/\(value)/sessiontemplates/global(lfg)/sessions/\(name)", account: account, version: "107", method: "PUT", body: sessionBody)
-        let handleData = try await service.toolRequest("\(base)/handles", account: account, version: "107", method: "POST", body: ["type": "search", "sessionRef": ["scid": value, "template": "global(lfg)", "name": name], "relatedInfo": ["description": text]])
+        let handleData = try await service.toolRequest("\(base)/handles", account: account, version: "107", method: "POST", body: ["type": "search", "sessionRef": ["scid": value, "templateName": "global(lfg)", "name": name], "relatedInfo": ["description": text]])
         let posts = try parsePosts(handleData)
         if let created = posts.first { return created }
         return LFGPost(handleID: "", sessionName: name, scid: value, description: text, ownerXuid: account.xuid)
