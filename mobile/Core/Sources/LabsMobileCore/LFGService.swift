@@ -31,6 +31,8 @@ public struct LFGService {
             let scid = JSON.string(sessionRef["scid"])
             let name = JSON.string(sessionRef["name"])
             guard !scid.isEmpty, !name.isEmpty else { return nil }
+            let template = JSON.string(sessionRef["template"])
+            guard template.isEmpty || template == "global(lfg)" else { return nil }
             let info = handle["relatedInfo"] as? [String: Any] ?? [:]
             let description = JSON.string(info["description"] ?? handle["description"])
             let owner = JSON.string(handle["ownerXuid"] ?? info["hostXuid"])
@@ -42,7 +44,7 @@ public struct LFGService {
     public func search(scid: String, account: Account) async throws -> [LFGPost] {
         let value = scid.trimmingCharacters(in: .whitespacesAndNewlines)
         guard UUID(uuidString: value) != nil else { throw LabsError.message("Enter a valid SCID (a UUID) for the game.") }
-        let data = try await service.toolRequest("\(base)/handles/query?include=relatedInfo", account: account, version: "107", method: "POST", body: ["type": "search", "scid": value, "sessionTemplateName": "global(lfg)"])
+        let data = try await service.toolRequest("\(base)/handles/query?include=relatedInfo", account: account, version: "107", method: "POST", body: ["type": "search", "scid": value])
         return try parsePosts(data)
     }
 
