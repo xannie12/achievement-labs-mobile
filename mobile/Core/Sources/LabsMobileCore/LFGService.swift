@@ -26,7 +26,7 @@ public struct LFGService {
     private func parsePosts(_ data: Data) throws -> [LFGPost] {
         let root = try JSON.object(data)
         let handles = root["handles"] as? [[String: Any]] ?? root["results"] as? [[String: Any]] ?? []
-        return handles.compactMap { handle in
+        var posts = handles.compactMap { handle -> LFGPost? in
             let sessionRef = handle["sessionRef"] as? [String: Any] ?? [:]
             let scid = JSON.string(sessionRef["scid"])
             let name = JSON.string(sessionRef["name"])
@@ -41,6 +41,14 @@ public struct LFGService {
             let owner = JSON.string(handle["ownerXuid"] ?? info["hostXuid"] ?? session["ownerXuid"])
             return LFGPost(handleID: JSON.string(handle["id"]), sessionName: name, scid: scid, description: description, ownerXuid: owner)
         }
+        // Diagnostic: if no description parsed anywhere, surface the raw
+        // shape of the first handle so the parser can be corrected.
+        if !posts.isEmpty, posts.allSatisfy({ $0.description.isEmpty }), let first = handles.first,
+           let raw = try? JSONSerialization.data(withJSONObject: first, options: [.sortedKeys]),
+           let text = String(data: raw, encoding: .utf8) {
+            posts[0].description = "RAW: " + String(text.prefix(900))
+        }
+        return posts
     }
 
     /// Searches public LFG posts for one game's service config.
