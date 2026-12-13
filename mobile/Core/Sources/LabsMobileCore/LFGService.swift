@@ -34,8 +34,11 @@ public struct LFGService {
             let template = JSON.string(sessionRef["templateName"] ?? sessionRef["template"])
             guard template.isEmpty || template == "global(lfg)" else { return nil }
             let info = handle["relatedInfo"] as? [String: Any] ?? [:]
-            let description = JSON.string(info["description"] ?? handle["description"])
-            let owner = JSON.string(handle["ownerXuid"] ?? info["hostXuid"])
+            let session = info["session"] as? [String: Any] ?? [:]
+            let system = ((session["properties"] as? [String: Any])?["system"] as? [String: Any]) ?? [:]
+            let described = system["description"] as? [String: Any]
+            let description = JSON.string(described?["text"] ?? info["description"] ?? handle["description"])
+            let owner = JSON.string(handle["ownerXuid"] ?? info["hostXuid"] ?? session["ownerXuid"])
             return LFGPost(handleID: JSON.string(handle["id"]), sessionName: name, scid: scid, description: description, ownerXuid: owner)
         }
     }
@@ -59,12 +62,20 @@ public struct LFGService {
         guard !text.isEmpty, text.count <= 200 else { throw LabsError.message("Write a post description (up to 200 characters).") }
         let name = UUID().uuidString.lowercased()
         let sessionBody: [String: Any] = [
-            "constants": ["system": ["xuid": account.xuid, "initialize": true], "custom": [:]],
-            "properties": ["system": ["joinRestriction": "followed", "readOnly": false, "closed": false], "custom": ["description": text]],
-            "members": ["me": ["constants": ["system": ["xuid": account.xuid, "initialize": true], "custom": [:]], "properties": ["system": ["active": true], "custom": [:]]]]
+            "members": ["me": [
+                "properties": ["system": [
+                    "active": true,
+                    "connection": UUID().uuidString.lowercased(),
+                    "subscription": ["id": UUID().uuidString.lowercased(), "changeTypes": ["membersList", "membersStatus", "joinability", "customProperty", "membersCustomProperty", "roles", "scheduledtime"]],
+                    "secondarySubscriptions": [UUID().uuidString.lowercased(): ["changeTypes": ["membersList", "membersStatus", "joinability", "customProperty", "membersCustomProperty", "roles", "scheduledtime"], "rta": ["connection": UUID().uuidString.lowercased()]]]
+                ]],
+                "constants": ["system": ["xuid": account.xuid, "initialize": true]]
+            ]],
+            "properties": ["system": ["joinRestriction": "followed", "readRestriction": "followed", "searchHandleVisibility": "xboxlive", "description": ["text": text, "locale": "en"]]],
+            "roleTypes": ["lfg": ["ownerManaged": true, "roles": ["confirmed": ["target": 3, "max": 15]]]]
         ]
         _ = try await service.toolRequest("\(base)/serviceconfigs/\(value)/sessiontemplates/global(lfg)/sessions/\(name)", account: account, version: "107", method: "PUT", body: sessionBody)
-        let handleData = try await service.toolRequest("\(base)/handles", account: account, version: "107", method: "POST", body: ["type": "search", "sessionRef": ["scid": value, "templateName": "global(lfg)", "name": name], "relatedInfo": ["description": text]])
+        let handleData = try await service.toolRequest("\(base)/handles", account: account, version: "107", method: "POST", body: ["searchAttributes": ["tags": [String](), "achievementIds": [String](), "locale": "en"], "sessionRef": ["scid": value, "templateName": "global(lfg)", "name": name], "type": "search", "version": 1])
         let posts = try parsePosts(handleData)
         if let created = posts.first { return created }
         return LFGPost(handleID: "", sessionName: name, scid: value, description: text, ownerXuid: account.xuid)

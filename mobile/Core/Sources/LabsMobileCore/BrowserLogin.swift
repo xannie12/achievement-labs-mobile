@@ -73,8 +73,8 @@ public final class BrowserLogin {
     }
     /// Authentication-only event-token issuance. Does not send presence or achievement events.
     public func acquireEventToken(_ previous: Account, persistRotation: (Account) async throws -> Void) async throws -> Account {
-        guard profile == .ios, previous.loginProfile == profile.rawValue, let refresh = previous.refreshToken, !refresh.isEmpty else {
-            throw LabsError.message("Sign in with the Xbox iOS browser profile and Remember sign-in enabled first. PC QR/manual sessions cannot request an event token.")
+        guard previous.loginProfile == profile.rawValue, let refresh = previous.refreshToken, !refresh.isEmpty else {
+            throw LabsError.message("Sign in with a browser profile and Remember sign-in enabled first. PC QR/manual sessions cannot request an event token.")
         }
         var form = URLComponents(); form.queryItems = ["client_id":client,"scope":Self.scope,"refresh_token":refresh,"grant_type":"refresh_token"].map { URLQueryItem(name:$0.key,value:$0.value) }
         let oauth = try await post("https://login.live.com/oauth20_token.srf",body:Data(form.percentEncodedQuery!.replacingOccurrences(of:"+",with:"%2B").utf8),form:true,stage:"Event token: Microsoft renewal")

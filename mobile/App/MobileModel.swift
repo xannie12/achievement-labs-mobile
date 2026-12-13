@@ -286,7 +286,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             if next.xuid == account?.xuid { next.eventToken = account?.eventToken ?? "" }
             try saveAccount(next); sessionStatus = rememberSignIn && next.refreshToken != nil ? "Sign-in remembered with automatic renewal." : "Session saved; browser sign-in may be needed when it expires."; generation = UUID(); games = []; rows = []; selectedGame = nil; baseCompleted = []; rowResults = [:]; queue = []; titleDetails = [:]; playedHours = [:]; referenceInfo = ""; loadQueue(); loadCompletion()
             status = "Connected as \(next.gamertag). Refresh the library."
-            if next.loginProfile == LoginProfile.ios.rawValue, rememberSignIn, next.refreshToken?.isEmpty == false {
+            if next.loginProfile != nil, rememberSignIn, next.refreshToken?.isEmpty == false {
                 // Fetch the event token in the background once, right after
                 // sign-in, so the first event unlock does not have to wait
                 // for it. A saved token that is still current is reused
@@ -301,8 +301,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     }
     private func refreshMobileEventToken(force: Bool = false) async throws -> Account {
         guard let current = account else { throw LabsError.message("Connect your Xbox account first.") }
-        guard foreground, rememberSignIn, current.loginProfile == LoginProfile.ios.rawValue, current.refreshToken?.isEmpty == false else {
-            throw LabsError.message("Sign in with Xbox iOS and Remember sign-in enabled on this device to request an event token.")
+        guard foreground, rememberSignIn, let profile = current.loginProfile.flatMap(LoginProfile.init(rawValue:)), current.refreshToken?.isEmpty == false else {
+            throw LabsError.message("Sign in with a browser profile and Remember sign-in enabled on this device to request an event token.")
         }
         if !force && (!eventTokenNeedsRefresh(current) || Date().timeIntervalSince(lastEventTokenAttempt) < 600) { return current }
         if let renewalTask { return try await renewalTask.value }
@@ -312,7 +312,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         let version = generation
         let task = Task { @MainActor [self] () async throws -> Account in
             defer { renewalTask = nil; refreshingSignIn = false }
-            let next = try await BrowserLogin(profile:.ios).acquireEventToken(current) { rotated in
+            let next = try await BrowserLogin(profile:profile).acquireEventToken(current) { rotated in
                 guard version == self.generation, self.account?.xuid == current.xuid, self.rememberSignIn else { throw CancellationError() }
                 var saved = rotated; saved.eventToken = self.account?.eventToken ?? rotated.eventToken
                 try self.saveAccount(saved)
