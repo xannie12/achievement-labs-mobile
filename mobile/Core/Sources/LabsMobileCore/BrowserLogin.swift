@@ -105,39 +105,23 @@ public final class BrowserLogin {
             if let row = claims["xui"] as? [String:Any] { return row }
             throw LabsError.message("Ambiguous Xbox identity. Existing event token retained.")
         }
-        let device = try await request("https://device.auth.xboxlive.com/device/authenticate",["RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT","Properties":["AuthMethod":"ProofOfPossession","Id":"{\(UUID().uuidString)}","DeviceType":"iOS","Version":"0.0.0","ProofKey":proof]],signed:true,stage:"Event token: Xbox iOS device authorization")
-        let deviceToken = try token(device)
-        func sisu(_ relyingParty:String) async throws -> [String:Any] {
-            let body:[String:Any] = ["AccessToken":"t="+access,"AppId":client,"DeviceToken":deviceToken,"Sandbox":"RETAIL","SiteName":"user.auth.xboxlive.com","UseModernGamertag":true,"RelyingParty":relyingParty,"ProofKey":proof,"TokenType":"JWT"]
-            return try await request("https://sisu.xboxlive.com/authorize",body,signed:true,stage:"Event token: Xbox SISU authorization")
-        }
-        var ticketUsedFallback = false
-        func ticket(_ response:[String:Any], relyingParty:String, forceFallback:Bool = false) async throws -> [String:Any] {
-            if !forceFallback, let grant=response["AuthorizationToken"] as? [String:Any], (grant["Token"] as? String)?.isEmpty == false { ticketUsedFallback = false; return grant }
-            ticketUsedFallback = true
-            guard let user=response["UserToken"] as? [String:Any] else { throw LabsError.message("Xbox SISU returned no user token. Existing event token retained.") }
-            return try await request("https://xsts.auth.xboxlive.com/xsts/authorize",["RelyingParty":relyingParty,"TokenType":"JWT","Properties":["SandboxId":"RETAIL","UserTokens":[try token(user)],"DeviceToken":deviceToken]],stage:"Event token: Xbox XSTS fallback")
-        }
-        let identityResponse = try await sisu("http://xboxlive.com")
-        let identity = try await ticket(identityResponse,relyingParty:"http://xboxlive.com")
+        let device = try await request("https://device.auth.xboxlive.com/device/authenticate",["RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT","Properties":["AuthMethod":"ProofOfPossession","Id":"{\(UUID().uuidString)}","DeviceType":"iOS","Version":"0.0.0","ProofKey":proof,"SerialNumber":"{\(UUID().uuidString)}"]],signed:true,stage:"Event token: Xbox iOS device authorization")
+        let user = try await request("https://user.auth.xboxlive.com/user/authenticate",["RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT","Properties":["AuthMethod":"RPS","SiteName":"user.auth.xboxlive.com","RpsTicket":"t="+access]],stage:"Event token: Xbox user authorization")
+        let properties: [String:Any] = ["SandboxId":"RETAIL","UserTokens":[try token(user)],"DeviceToken":try token(device)]
+        let identity = try await request("https://xsts.auth.xboxlive.com/xsts/authorize",["RelyingParty":"http://xboxlive.com","TokenType":"JWT","Properties":properties],stage:"Event token: Xbox identity authorization")
         let id = try claim(identity)
         guard let hash = id["uhs"] as? String, !hash.isEmpty else { throw LabsError.message("Xbox returned no user identity.") }
         let authorization = try Tokens.normalize("XBL3.0 x=\(hash);\(try token(identity))",event:false)
         let verified = try await XboxService(session:session).connect(authorization)
         guard verified.xuid == previous.xuid, id["xid"] == nil || JSON.string(id["xid"]) == previous.xuid else { throw LabsError.message("Xbox account mismatch. Existing account and event token retained.") }
-        let eventResponse = try await sisu("http://events.xboxlive.com")
-        // SISU's own events token carries a different user hash than the
-        // identity token, so it never passes the account check below. The
-        // XSTS token minted from the SISU user token shares the identity
-        // hash, matching how the direct XSTS flow issued event tokens.
-        let events = try await ticket(eventResponse,relyingParty:"http://events.xboxlive.com",forceFallback:true)
+        let events = try await request("https://xsts.auth.xboxlive.com/xsts/authorize",["RelyingParty":"http://events.xboxlive.com","TokenType":"JWT","Properties":properties],stage:"Xbox event-token authorization")
         let eventId = try claim(events)
         let eventHash = eventId["uhs"] as? String ?? ""
         let eventXidState: String
         if eventId["xid"] == nil { eventXidState = "absent" }
         else if JSON.string(eventId["xid"]) == previous.xuid { eventXidState = "match" }
         else { eventXidState = "differs" }
-        guard eventHash == hash, eventXidState != "differs" else { throw LabsError.message("Event account mismatch. Existing event token retained. [diag: via \(ticketUsedFallback ? "XSTS fallback" : "SISU token"), uhs identity \(hash.prefix(6)) vs events \(eventHash.prefix(6)), xid \(eventXidState)]") }
+        guard eventHash == hash, eventXidState != "differs" else { throw LabsError.message("Event account mismatch. Existing event token retained. [diag: classic XSTS chain, uhs identity \(hash.prefix(6)) vs events \(eventHash.prefix(6)), xid \(eventXidState)]") }
         guard let expiry = ServiceDates.parse(JSON.string(events["NotAfter"])), expiry > Date().addingTimeInterval(60) else { throw LabsError.message("Event-token expiry missing, invalid or too soon. Existing event token retained.") }
         result.authorization = authorization; result.authorizationExpiresAt = ServiceDates.parse(JSON.string(identity["NotAfter"]))
         result.eventToken = try Tokens.normalize("x:XBL3.0 x=\(hash);\(try token(events))",event:true)
