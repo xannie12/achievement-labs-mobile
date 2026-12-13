@@ -222,8 +222,10 @@ struct LFGView: View {
                                 working = true
                                 Task {
                                     let target = post
-                                    _ = await m.runTool { account, api in try await LFGService(service: api).deleteOwn(target, account: account); return true }
-                                    mine.removeAll { $0.sessionName == target.sessionName }
+                                    if await m.runTool({ account, api in try await LFGService(service: api).deleteOwn(target, account: account); return true }) != nil {
+                                        mine.removeAll { $0.sessionName == target.sessionName }
+                                        status = "Post deleted."
+                                    }
                                     working = false
                                 }
                             }.disabled(working || m.account == nil)
