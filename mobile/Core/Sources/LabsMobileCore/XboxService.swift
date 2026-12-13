@@ -46,7 +46,9 @@ public struct XboxService {
             } else if http.statusCode == 403 {
                 detail = event ? "Xbox refused the event request (403)." : "Xbox refused access to \(endpoint) (403). Permissions or profile privacy may restrict this request."
             } else { detail = "Xbox returned HTTP \(http.statusCode) from \(endpoint)." }
-            throw XboxHTTPFailure(status:http.statusCode,endpoint:endpoint,message:detail,response:http,data:data)
+            let body = String(data:data,encoding:.utf8)?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+            let excerpt = body.isEmpty ? "" : " Server said: " + String(body.prefix(300))
+            throw XboxHTTPFailure(status:http.statusCode,endpoint:endpoint,message:detail + excerpt,response:http,data:data)
         }
     }
     /// Shared authenticated request for the toolkit features (profile,
