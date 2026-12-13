@@ -112,8 +112,8 @@ public final class BrowserLogin {
             return try await request("https://sisu.xboxlive.com/authorize",body,signed:true,stage:"Event token: Xbox SISU authorization")
         }
         var ticketUsedFallback = false
-        func ticket(_ response:[String:Any], relyingParty:String) async throws -> [String:Any] {
-            if let grant=response["AuthorizationToken"] as? [String:Any], (grant["Token"] as? String)?.isEmpty == false { ticketUsedFallback = false; return grant }
+        func ticket(_ response:[String:Any], relyingParty:String, forceFallback:Bool = false) async throws -> [String:Any] {
+            if !forceFallback, let grant=response["AuthorizationToken"] as? [String:Any], (grant["Token"] as? String)?.isEmpty == false { ticketUsedFallback = false; return grant }
             ticketUsedFallback = true
             guard let user=response["UserToken"] as? [String:Any] else { throw LabsError.message("Xbox SISU returned no user token. Existing event token retained.") }
             return try await request("https://xsts.auth.xboxlive.com/xsts/authorize",["RelyingParty":relyingParty,"TokenType":"JWT","Properties":["SandboxId":"RETAIL","UserTokens":[try token(user)],"DeviceToken":deviceToken]],stage:"Event token: Xbox XSTS fallback")
@@ -126,7 +126,11 @@ public final class BrowserLogin {
         let verified = try await XboxService(session:session).connect(authorization)
         guard verified.xuid == previous.xuid, id["xid"] == nil || JSON.string(id["xid"]) == previous.xuid else { throw LabsError.message("Xbox account mismatch. Existing account and event token retained.") }
         let eventResponse = try await sisu("http://events.xboxlive.com")
-        let events = try await ticket(eventResponse,relyingParty:"http://events.xboxlive.com")
+        // SISU's own events token carries a different user hash than the
+        // identity token, so it never passes the account check below. The
+        // XSTS token minted from the SISU user token shares the identity
+        // hash, matching how the direct XSTS flow issued event tokens.
+        let events = try await ticket(eventResponse,relyingParty:"http://events.xboxlive.com",forceFallback:true)
         let eventId = try claim(events)
         let eventHash = eventId["uhs"] as? String ?? ""
         let eventXidState: String
