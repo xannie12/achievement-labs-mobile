@@ -34,24 +34,22 @@ final class MobileEventTokenTests: XCTestCase {
                     XCTAssertNotNil(request.value(forHTTPHeaderField:"Signature"))
                     return try JSON.data(["Token":"device"])
                 }
+                if url.host == "user.auth.xboxlive.com" {
+                    XCTAssertEqual((object["Properties"] as? [String:Any])?["AuthMethod"] as? String,"RPS")
+                    return try JSON.data(self.grant("user"))
+                }
                 if url.host == "xsts.auth.xboxlive.com" {
-                    XCTAssertEqual(scenario,"fallback")
-                    XCTAssertEqual(object["RelyingParty"] as? String,"http://events.xboxlive.com")
-                    return try JSON.data(self.grant("issued-event"))
+                    if object["RelyingParty"] as? String == "http://events.xboxlive.com" {
+                        requestedEvents = true
+                        if scenario == "refused" { LoginProtocol.responseCode = 403; return Data("private-access must-not-leak".utf8) }
+                        var response = self.grant("issued-event",hash:scenario == "hash-mismatch" ? "999":"123",xuid:scenario == "xuid-mismatch" ? "43":"42",expiry:scenario == "expired" ? "2000-01-01T00:00:00Z":"2099-01-01T00:00:00Z")
+                        if scenario == "missing-expiry" { response.removeValue(forKey:"NotAfter") }
+                        return try JSON.data(response)
+                    }
+                    return try JSON.data(self.grant("identity"))
                 }
-                XCTAssertEqual(url.host,"sisu.xboxlive.com")
-                XCTAssertNotNil(request.value(forHTTPHeaderField:"Signature"))
-                XCTAssertEqual(object["AppId"] as? String,LoginProfile.ios.clientID)
-                XCTAssertEqual(object["DeviceToken"] as? String,"device")
-                if object["RelyingParty"] as? String == "http://events.xboxlive.com" {
-                    requestedEvents = true
-                    if scenario == "refused" { LoginProtocol.responseCode = 403; return Data("private-access must-not-leak".utf8) }
-                    if scenario == "fallback" { return try JSON.data(["UserToken":self.grant("user")]) }
-                    var response = self.grant("issued-event",hash:scenario == "hash-mismatch" ? "999":"123",xuid:scenario == "xuid-mismatch" ? "43":"42",expiry:scenario == "expired" ? "2000-01-01T00:00:00Z":"2099-01-01T00:00:00Z")
-                    if scenario == "missing-expiry" { response.removeValue(forKey:"NotAfter") }
-                    return try JSON.data(["AuthorizationToken":response])
-                }
-                return try JSON.data(["AuthorizationToken":self.grant("identity")])
+                XCTFail("Unexpected host \(url.host)")
+                return Data()
             }
             do {
                 let result = try await BrowserLogin(session:session,profile:.ios).acquireEventToken(before) { account in
