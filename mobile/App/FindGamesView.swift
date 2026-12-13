@@ -13,6 +13,21 @@ struct FindGamesView: View {
     @State private var selected: Game?
     @State private var platforms = Set(TitlePlatform.allCases)
     @State private var directLookup = false
+    @AppStorage("findGames.recentSearches") private var recentSearchesJSON = "[]"
+    private var recentSearches: [String] { (try? JSONSerialization.jsonObject(with:Data(recentSearchesJSON.utf8))) as? [String] ?? [] }
+    private func rememberSearch(_ raw: String) {
+        let term = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !term.isEmpty else { return }
+        var list = recentSearches.filter { $0.caseInsensitiveCompare(term) != .orderedSame }
+        list.insert(term,at:0)
+        if list.count > 10 { list = Array(list.prefix(10)) }
+        if let data = try? JSONSerialization.data(withJSONObject:list), let text = String(data:data,encoding:.utf8) { recentSearchesJSON = text }
+    }
+    private func forgetSearches(at offsets: IndexSet) {
+        var list = recentSearches
+        list.remove(atOffsets:offsets)
+        if let data = try? JSONSerialization.data(withJSONObject:list), let text = String(data:data,encoding:.utf8) { recentSearchesJSON = text }
+    }
     private var visible: [Game] { results.filter { directLookup || !TitlePlatform.groups($0.platforms).isDisjoint(with:platforms) } }
     private var offlinePreview: Bool {
         #if DEBUG
@@ -45,6 +60,23 @@ struct FindGamesView: View {
                     }
                     Text("Filters apply to name searches. A Title ID lookup shows the exact title, even before its platform is known.").font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(LabsGlassSurface())
+                if results.isEmpty && !recentSearches.isEmpty {
+                    Section {
+                        ForEach(recentSearches,id:\.self) { term in
+                            Button {
+                                if !searching { query = term; request += 1 }
+                            } label: {
+                                Label(term,systemImage:"clock.arrow.circlepath").foregroundStyle(.primary)
+                            }
+                        }.onDelete(perform:forgetSearches)
+                    } header: {
+                        HStack {
+                            Text("Recent searches")
+                            Spacer()
+                            Button("Clear") { recentSearchesJSON = "[]" }.font(.caption)
+                        }
+                    }.listRowBackground(LabsGlassSurface())
+                }
                 Section("Results · \(visible.count) / \(results.count)") {
                     if !results.isEmpty && visible.isEmpty { Text(platforms.isEmpty ? "Select at least one platform." : "No matches on the selected platforms. Try All.").foregroundStyle(.secondary) }
                     ForEach(visible) { game in
@@ -71,6 +103,7 @@ struct FindGamesView: View {
             .navigationDestination(item:$selected) { AchievementView(game:$0) }
             .task(id:request) {
                 guard request > 0 else { return }
+                if !offlinePreview { rememberSearch(query) }
                 searching = true; results = []; message = "Searching the public game catalogue…"
                 directLookup = (try? TitleSearch.direct(query)) != nil
                 defer { searching = false }
