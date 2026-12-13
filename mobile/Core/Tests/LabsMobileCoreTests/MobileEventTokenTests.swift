@@ -35,9 +35,10 @@ final class MobileEventTokenTests: XCTestCase {
                     return try JSON.data(["Token":"device"])
                 }
                 if url.host == "xsts.auth.xboxlive.com" {
-                    XCTAssertEqual(scenario,"fallback")
                     XCTAssertEqual(object["RelyingParty"] as? String,"http://events.xboxlive.com")
-                    return try JSON.data(self.grant("issued-event"))
+                    var response = self.grant("issued-event",hash:scenario == "hash-mismatch" ? "999":"123",xuid:scenario == "xuid-mismatch" ? "43":"42",expiry:scenario == "expired" ? "2000-01-01T00:00:00Z":"2099-01-01T00:00:00Z")
+                    if scenario == "missing-expiry" { response.removeValue(forKey:"NotAfter") }
+                    return try JSON.data(response)
                 }
                 XCTAssertEqual(url.host,"sisu.xboxlive.com")
                 XCTAssertNotNil(request.value(forHTTPHeaderField:"Signature"))
@@ -47,9 +48,11 @@ final class MobileEventTokenTests: XCTestCase {
                     requestedEvents = true
                     if scenario == "refused" { LoginProtocol.responseCode = 403; return Data("private-access must-not-leak".utf8) }
                     if scenario == "fallback" { return try JSON.data(["UserToken":self.grant("user")]) }
-                    var response = self.grant("issued-event",hash:scenario == "hash-mismatch" ? "999":"123",xuid:scenario == "xuid-mismatch" ? "43":"42",expiry:scenario == "expired" ? "2000-01-01T00:00:00Z":"2099-01-01T00:00:00Z")
-                    if scenario == "missing-expiry" { response.removeValue(forKey:"NotAfter") }
-                    return try JSON.data(["AuthorizationToken":response])
+                    // The SISU events token carries a different user hash
+                    // than the identity token, so issuance ignores it and
+                    // mints the event token through XSTS from the user
+                    // token instead.
+                    return try JSON.data(["UserToken":self.grant("user"),"AuthorizationToken":self.grant("sisu-event",hash:"999")])
                 }
                 return try JSON.data(["AuthorizationToken":self.grant("identity")])
             }
