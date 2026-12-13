@@ -9,27 +9,24 @@ public class MobileEventTokensTests {
  JSONObject account()throws Exception{return new JSONObject().put("xuid","42").put("authorization","XBL3.0 x=123;old-authorization").put("eventToken","x:XBL3.0 x=123;old-event").put("loginProfile","Microsoft browser").put("oauthClientId",OAuth.CLIENT).put("refreshToken","old-refresh");}
  static JSONObject grant(String value,String hash,String id,String expiry)throws Exception{return new JSONObject().put("Token",value).put("NotAfter",expiry).put("DisplayClaims",new JSONObject().put("xui",new JSONArray().put(new JSONObject().put("uhs",hash).put("xid",id))));}
  static class Fake implements MobileEventTokens.Transport {
-  List<String> calls=new ArrayList<>();boolean rotated,nullEventToken,fallback;String reject="",hash="123",xuid="42",expiry="2099-01-01T00:00:00Z",profile="42";
+  List<String> calls=new ArrayList<>();boolean rotated,nullEventToken;String reject="",hash="123",xuid="42",expiry="2099-01-01T00:00:00Z",profile="42";
   public JSONObject refresh(String token)throws Exception{assertEquals("old-refresh",token);calls.add("refresh");return new JSONObject().put("access_token","private-access").put("refresh_token","next-refresh");}
   public JSONObject post(String url,JSONObject body,KeyPair proof)throws Exception{
    assertTrue("Rotation precedes further requests",rotated);calls.add(url+"|"+body.optString("RelyingParty"));
    if(url.contains(reject)&&!reject.isEmpty())throw new Net.HttpFailure(403,"private-access private-refresh response-must-not-leak");
-   if(url.equals("https://device.auth.xboxlive.com/device/authenticate")){assertNotNull(proof);assertEquals("iOS",body.getJSONObject("Properties").getString("DeviceType"));assertEquals("0.0.0",body.getJSONObject("Properties").getString("Version"));return new JSONObject().put("Token","device");}
+   if(url.equals("https://device.auth.xboxlive.com/device/authenticate")){assertNotNull(proof);assertEquals("iOS",body.getJSONObject("Properties").getString("DeviceType"));assertEquals("0.0.0",body.getJSONObject("Properties").getString("Version"));assertFalse(body.getJSONObject("Properties").optString("SerialNumber").isEmpty());return new JSONObject().put("Token","device");}
+   if(url.equals("https://user.auth.xboxlive.com/user/authenticate")){assertNull(proof);assertEquals("RPS",body.getJSONObject("Properties").getString("AuthMethod"));assertEquals("t=private-access",body.getJSONObject("Properties").getString("RpsTicket"));return new JSONObject().put("Token","user");}
    boolean events=body.getString("RelyingParty").equals("http://events.xboxlive.com");
-   if(url.equals("https://sisu.xboxlive.com/authorize")){
-    assertNotNull(proof);assertEquals("t=private-access",body.getString("AccessToken"));assertEquals(OAuth.CLIENT,body.getString("AppId"));assertEquals("device",body.getString("DeviceToken"));
-    JSONObject grant=events?grant("issued-event",hash,xuid,expiry):grant("identity","123","42","2099-01-01T00:00:00Z");
-    if(nullEventToken&&events)grant.put("Token",JSONObject.NULL);
-    return fallback?new JSONObject().put("UserToken",grant("user","123","42",expiry)):new JSONObject().put("AuthorizationToken",grant);
-   }
-   assertEquals("https://xsts.auth.xboxlive.com/xsts/authorize",url);assertNull(proof);assertEquals("device",body.getJSONObject("Properties").getString("DeviceToken"));
-   return events?grant("issued-event",hash,xuid,expiry):grant("identity","123","42","2099-01-01T00:00:00Z");
+   assertEquals("https://xsts.auth.xboxlive.com/xsts/authorize",url);assertNull(proof);assertEquals("device",body.getJSONObject("Properties").getString("DeviceToken"));assertEquals("user",body.getJSONObject("Properties").getJSONArray("UserTokens").getString(0));
+   JSONObject grant=events?grant("issued-event",hash,xuid,expiry):grant("identity","123","42","2099-01-01T00:00:00Z");
+   if(nullEventToken&&events)grant.put("Token",JSONObject.NULL);
+   return grant;
   }
   public JSONObject connect(String auth)throws Exception{calls.add("profile-read");return new JSONObject().put("xuid",profile).put("authorization",auth);}
  }
  JSONObject acquire(JSONObject a,Fake f)throws Exception{return MobileEventTokens.acquire(a,next->{assertEquals("next-refresh",next);f.rotated=true;},f);}
- @Test public void matchingTokenOnlyAfterReadOnlyVerification()throws Exception{JSONObject a=account();Fake f=new Fake();JSONObject result=acquire(a,f);assertEquals("x:XBL3.0 x=123;issued-event",result.getString("eventToken"));assertEquals("next-refresh",result.getString("refreshToken"));assertEquals(f.expiry,EventTokenLifetime.expiry(result));assertEquals("x:XBL3.0 x=123;old-event",a.getString("eventToken"));assertEquals(5,f.calls.size());assertFalse(f.calls.toString().contains("v20.events"));assertFalse(f.calls.toString().contains("achievements.xboxlive"));}
- @Test public void xstsFallbackUsesSisuUserToken()throws Exception{Fake f=new Fake();f.fallback=true;assertEquals("x:XBL3.0 x=123;issued-event",acquire(account(),f).getString("eventToken"));assertEquals(7,f.calls.size());}
+ @Test public void matchingTokenOnlyAfterReadOnlyVerification()throws Exception{JSONObject a=account();Fake f=new Fake();JSONObject result=acquire(a,f);assertEquals("x:XBL3.0 x=123;issued-event",result.getString("eventToken"));assertEquals("next-refresh",result.getString("refreshToken"));assertEquals(f.expiry,EventTokenLifetime.expiry(result));assertEquals("x:XBL3.0 x=123;old-event",a.getString("eventToken"));assertEquals(6,f.calls.size());assertFalse(f.calls.toString().contains("sisu"));assertFalse(f.calls.toString().contains("v20.events"));assertFalse(f.calls.toString().contains("achievements.xboxlive"));}
+ @Test public void classicChainOrderWithoutSisu()throws Exception{Fake f=new Fake();assertEquals("x:XBL3.0 x=123;issued-event",acquire(account(),f).getString("eventToken"));assertEquals(Arrays.asList("refresh","https://device.auth.xboxlive.com/device/authenticate|http://auth.xboxlive.com","https://user.auth.xboxlive.com/user/authenticate|http://auth.xboxlive.com","https://xsts.auth.xboxlive.com/xsts/authorize|http://xboxlive.com","profile-read","https://xsts.auth.xboxlive.com/xsts/authorize|http://events.xboxlive.com"),f.calls);}
  @Test public void refusalStopsWithoutRetryAndSanitizesDiagnostics()throws Exception{Fake f=new Fake();f.reject="device.auth";try{acquire(account(),f);fail();}catch(MobileEventTokens.Failure e){assertTrue(e.getMessage().contains("HTTP 403"));assertFalse(e.getMessage().contains("private-"));}assertEquals(2,f.calls.size());assertTrue(f.rotated);}
  @Test public void identityMismatchPreventsEventRequest()throws Exception{Fake f=new Fake();f.profile="43";try{acquire(account(),f);fail();}catch(MobileEventTokens.Failure expected){}assertFalse(f.calls.toString().contains("http://events.xboxlive.com"));}
  @Test public void eventMismatchOrExpiryRetainsPreviousToken()throws Exception{for(String mode:new String[]{"hash","xuid","expiry","malformed"}){Fake f=new Fake();if(mode.equals("hash"))f.hash="999";if(mode.equals("xuid"))f.xuid="43";if(mode.equals("expiry"))f.expiry="2000-01-01T00:00:00Z";if(mode.equals("malformed"))f.expiry="not-a-date";JSONObject a=account();try{acquire(a,f);fail(mode);}catch(MobileEventTokens.Failure expected){}assertEquals("x:XBL3.0 x=123;old-event",a.getString("eventToken"));}}
