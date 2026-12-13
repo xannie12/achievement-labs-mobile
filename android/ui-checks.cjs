@@ -102,8 +102,9 @@ run(`state.prefs={glassTransparency:1000,glassBlur:-5,backgroundSource:'injected
 assert.equal(run(`appearanceValues().transparency`),60);
 assert.equal(run(`appearanceValues().blur`),0);
 assert.equal(run(`appearanceValues().source`),'game');
-assert.equal(run(`appearanceValues().tint`),'#34594c');
+assert.equal(run(`appearanceValues().tint`),'#111e27');
 assert.equal(run(`appearanceValues().accent`),'#abcdef');
+assert.match(run(`home()`),/podium-wordmark-horizontal-soft-mint\.png/);
 console.log('Compact session controls, separate settings, poster/hero selection across rotation and Split View, missing-art fallbacks and appearance bounds passed.');
 
 for(const id of ['headerActions','nav','title'])nodes[id]={innerHTML:'',textContent:''};
