@@ -12,7 +12,7 @@ final class MobileEventTokenTests: XCTestCase {
         ["Token":token,"NotAfter":expiry,"DisplayClaims":["xui":[["uhs":hash,"xid":xuid]]]]
     }
     func testIssuanceRefusalAndIdentityGuardsWithoutEventSubmission() async throws {
-        for scenario in ["success","profile-mismatch","hash-mismatch","xuid-mismatch","expired","missing-expiry","refused"] {
+        for scenario in ["success","fallback","profile-mismatch","hash-mismatch","xuid-mismatch","expired","missing-expiry","refused"] {
             let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [LoginProtocol.self]
             let session = URLSession(configuration:config); defer { session.invalidateAndCancel(); LoginProtocol.handler = nil; LoginProtocol.responseCode = 200 }
             var before = Account(authorization:"XBL3.0 x=123;old",xuid:"42",gamertag:"Synthetic",eventToken:"x:XBL3.0 x=123;old-event")
@@ -34,24 +34,32 @@ final class MobileEventTokenTests: XCTestCase {
                     XCTAssertNotNil(request.value(forHTTPHeaderField:"Signature"))
                     return try JSON.data(["Token":"device"])
                 }
-                if url.host == "user.auth.xboxlive.com" { return try JSON.data(["Token":"user"]) }
-                XCTAssertEqual(url.host,"xsts.auth.xboxlive.com")
+                if url.host == "xsts.auth.xboxlive.com" {
+                    XCTAssertEqual(scenario,"fallback")
+                    XCTAssertEqual(object["RelyingParty"] as? String,"http://events.xboxlive.com")
+                    return try JSON.data(self.grant("issued-event"))
+                }
+                XCTAssertEqual(url.host,"sisu.xboxlive.com")
+                XCTAssertNotNil(request.value(forHTTPHeaderField:"Signature"))
+                XCTAssertEqual(object["AppId"] as? String,LoginProfile.ios.clientID)
+                XCTAssertEqual(object["DeviceToken"] as? String,"device")
                 if object["RelyingParty"] as? String == "http://events.xboxlive.com" {
                     requestedEvents = true
                     if scenario == "refused" { LoginProtocol.responseCode = 403; return Data("private-access must-not-leak".utf8) }
+                    if scenario == "fallback" { return try JSON.data(["UserToken":self.grant("user")]) }
                     var response = self.grant("issued-event",hash:scenario == "hash-mismatch" ? "999":"123",xuid:scenario == "xuid-mismatch" ? "43":"42",expiry:scenario == "expired" ? "2000-01-01T00:00:00Z":"2099-01-01T00:00:00Z")
                     if scenario == "missing-expiry" { response.removeValue(forKey:"NotAfter") }
-                    return try JSON.data(response)
+                    return try JSON.data(["AuthorizationToken":response])
                 }
-                return try JSON.data(self.grant("identity"))
+                return try JSON.data(["AuthorizationToken":self.grant("identity")])
             }
             do {
                 let result = try await BrowserLogin(session:session,profile:.ios).acquireEventToken(before) { account in
                     XCTAssertEqual(account.refreshToken,"next-refresh"); XCTAssertEqual(account.eventToken,before.eventToken); rotated = true
                 }
-                XCTAssertEqual(scenario,"success"); XCTAssertEqual(result.eventToken,"x:XBL3.0 x=123;issued-event"); XCTAssertEqual(result.refreshToken,"next-refresh")
+                XCTAssertTrue(["success","fallback"].contains(scenario)); XCTAssertEqual(result.eventToken,"x:XBL3.0 x=123;issued-event"); XCTAssertEqual(result.refreshToken,"next-refresh")
             } catch {
-                XCTAssertNotEqual(scenario,"success"); XCTAssertFalse(error.localizedDescription.contains("private-access"))
+                XCTAssertFalse(["success","fallback"].contains(scenario)); XCTAssertFalse(error.localizedDescription.contains("private-access"))
                 if scenario == "refused" { XCTAssertTrue(error.localizedDescription.contains("HTTP 403")) }
             }
             XCTAssertTrue(rotated); XCTAssertEqual(before.eventToken,"x:XBL3.0 x=123;old-event")

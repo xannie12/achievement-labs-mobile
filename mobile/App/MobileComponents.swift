@@ -94,7 +94,7 @@ struct ProfileTile: View {
                 GameArt(url:m.account?.gamerpic ?? "",size:42).clipShape(Circle())
                 VStack(alignment:.leading,spacing:3) {
                     Text(m.account?.gamertag ?? "Connect your Xbox account").font(.headline).textSelection(.enabled)
-                    Text(m.account.map { ($0.gamerscore?.isEmpty == false ? $0.gamerscore! : "—") + " G" } ?? "Open Settings to sign in").font(.subheadline).foregroundStyle(.green)
+                    Text(m.account.map { ($0.gamerscore?.isEmpty == false ? $0.gamerscore! : "—") + " G" } ?? "Open Settings to sign in").font(.subheadline).foregroundStyle(Color(hex:"86D7AC"))
                 }
             }
             if m.account != nil {
@@ -117,7 +117,7 @@ struct SpoofSummary: View {
             if let game = m.gameForTitle(m.presenceTitle) { GameArt(url:game.image,size:32) }
             VStack(alignment:.leading,spacing:3) {
                 Text(m.gameForTitle(m.presenceTitle)?.name ?? "Title \(m.presenceTitle)").font(.caption.weight(.semibold)).lineLimit(1)
-                if let start = m.presenceStarted { Text(start,style:.timer).font(.caption.monospacedDigit()).foregroundStyle(.green) }
+                if let start = m.presenceStarted { Text(start,style:.timer).font(.caption.monospacedDigit()).foregroundStyle(Color(hex:"86D7AC")) }
                 else { Text(m.presenceRunning ? "Connecting…" : "Stopped").font(.caption2).foregroundStyle(.secondary) }
             }
             Spacer()

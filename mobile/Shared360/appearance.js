@@ -21,7 +21,7 @@ function artwork(){
 }
 window.setLabsAppearance=value=>{
  prefs=value||{};const root=document.documentElement;root.classList.toggle('labs-oled',prefs.oledMode===true);root.classList.toggle('labs-solid',prefs.glassEnabled===false);
- root.style.setProperty('--labs-accent',colour(prefs.accentColour,'#80e69e'));root.style.setProperty('--labs-tint',colour(prefs.glassTint,'#34594c'));root.style.setProperty('--labs-opacity',String(1-number(prefs.glassTransparency,16,0,60)/100));root.style.setProperty('--labs-blur',number(prefs.glassBlur,24,0,40)+'px');root.style.setProperty('--labs-dim',String(number(prefs.backgroundDim,45,0,85)/100));root.style.setProperty('--labs-art-blur',number(prefs.backgroundBlur,0,0,40)+'px');root.style.setProperty('--labs-fit',prefs.artworkFit==='contain'?'contain':'cover');
+ root.style.setProperty('--labs-accent',colour(prefs.accentColour,'#86d7ac'));root.style.setProperty('--labs-tint',colour(prefs.glassTint,'#111e27'));root.style.setProperty('--labs-opacity',String(1-number(prefs.glassTransparency,16,0,60)/100));root.style.setProperty('--labs-blur',number(prefs.glassBlur,24,0,40)+'px');root.style.setProperty('--labs-dim',String(number(prefs.backgroundDim,45,0,85)/100));root.style.setProperty('--labs-art-blur',number(prefs.backgroundBlur,0,0,40)+'px');root.style.setProperty('--labs-fit',prefs.artworkFit==='contain'?'contain':'cover');
  if(!document.getElementById('labsBackdrop360')){const layer=document.createElement('div');layer.id='labsBackdrop360';layer.setAttribute('aria-hidden','true');layer.append(document.createElement('img'));document.body.prepend(layer);}
  artwork();
 };
