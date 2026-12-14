@@ -2,15 +2,15 @@ package org.achievementlabs.mobile;
 import android.app.*;import android.content.*;import android.content.pm.*;import android.net.Uri;import android.os.*;import android.provider.Settings;import androidx.core.content.FileProvider;
 import org.json.*;import java.io.*;import java.util.*;import java.util.concurrent.*;
 final class Updater {
- static final String REPOSITORY="https://github.com/Achievement-Labs/achievement-labs-mobile";
- static final String RELEASES_API="https://api.github.com/repos/Achievement-Labs/achievement-labs-mobile/releases?per_page=100";
+ static final String REPOSITORY="https://github.com/xannie12/xau-mobile";
+ static final String RELEASES_API="https://api.github.com/repos/xannie12/xau-mobile/releases?per_page=100";
  static volatile JSONObject candidate;static volatile boolean downloading,ready;static volatile String status="";
  static final ExecutorService worker=Executors.newSingleThreadExecutor();
  static JSONObject snapshot()throws Exception{return new JSONObject().put("downloading",downloading).put("ready",ready).put("status",status);}
  static JSONObject choose(JSONArray releases)throws Exception{
   JSONObject best=null;
   for(int i=0;i<releases.length();i++){JSONObject release=releases.getJSONObject(i);if(release.optBoolean("draft"))continue;JSONArray assets=release.optJSONArray("assets");if(assets==null)continue;
-   for(int z=0;z<assets.length();z++){JSONObject asset=assets.getJSONObject(z);String name=asset.optString("name"),prefix="AchievementLabs-Android-";if(!name.matches("AchievementLabs-Android-\\d+\\.\\d+\\.\\d+\\.apk"))continue;String version=name.substring(prefix.length(),name.length()-4);String page=release.optString("html_url"),url=asset.optString("browser_download_url"),digest=asset.optString("digest");long size=asset.optLong("size");
+   for(int z=0;z<assets.length();z++){JSONObject asset=assets.getJSONObject(z);String name=asset.optString("name"),prefix="XAUMobile-Android-";if(!name.matches("XAUMobile-Android-\\d+\\.\\d+\\.\\d+\\.apk"))continue;String version=name.substring(prefix.length(),name.length()-4);String page=release.optString("html_url"),url=asset.optString("browser_download_url"),digest=asset.optString("digest");long size=asset.optLong("size");
     if(!page.startsWith(REPOSITORY+"/releases/tag/")||!url.startsWith(REPOSITORY+"/releases/download/")||!url.endsWith("/"+name)||size<1||size>128*1024*1024)continue;
     if(best==null||Core.newer(version,best.getString("version")))best=new JSONObject().put("version",version).put("url",page).put("download",url).put("sha256",digest.matches("sha256:[0-9a-fA-F]{64}")?digest.substring(7).toLowerCase(Locale.ROOT):"").put("size",size);
    }
@@ -30,7 +30,7 @@ final class Updater {
   downloading=true;ready=false;status="Downloading Android "+item.getString("version")+"…";
   worker.execute(()->{DownloadManager dm=e.getSystemService(DownloadManager.class);long id=-1;File part=null;try{
    File directory=new File(e.getFilesDir(),"updates");if(!directory.exists()&&!directory.mkdirs())throw new Exception("Could not prepare update storage.");part=new File(directory,"download.part");
-   DownloadManager.Request request=new DownloadManager.Request(Uri.parse(item.getString("download"))).setTitle("Achievement Labs update").setDescription("Android "+item.getString("version")).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setAllowedOverMetered(true);
+   DownloadManager.Request request=new DownloadManager.Request(Uri.parse(item.getString("download"))).setTitle("XAU Mobile update").setDescription("Android "+item.getString("version")).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setAllowedOverMetered(true);
    id=dm.enqueue(request);long deadline=SystemClock.elapsedRealtime()+10*60*1000;boolean complete=false;
    while(SystemClock.elapsedRealtime()<deadline){try(android.database.Cursor cursor=dm.query(new DownloadManager.Query().setFilterById(id))){if(cursor==null||!cursor.moveToFirst())throw new Exception("Update download was removed.");int result=cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));if(result==DownloadManager.STATUS_FAILED)throw new Exception("Android could not download the update.");if(result==DownloadManager.STATUS_SUCCESSFUL){complete=true;break;}}
     Thread.sleep(1000);
@@ -38,8 +38,8 @@ final class Updater {
    try(ParcelFileDescriptor descriptor=dm.openDownloadedFile(id);InputStream input=new FileInputStream(descriptor.getFileDescriptor());OutputStream output=new FileOutputStream(part)){byte[] bytes=new byte[32768];int count;long total=0;while((count=input.read(bytes))!=-1){total+=count;if(total>item.getLong("size")||total>128*1024*1024)throw new Exception("Update size does not match the release.");output.write(bytes,0,count);}if(total!=item.getLong("size"))throw new Exception("Incomplete update download.");}
    java.security.MessageDigest hash=java.security.MessageDigest.getInstance("SHA-256");try(InputStream input=new FileInputStream(part)){byte[] bytes=new byte[32768];int count;while((count=input.read(bytes))!=-1)hash.update(bytes,0,count);}
    StringBuilder hex=new StringBuilder();for(byte b:hash.digest())hex.append(String.format(Locale.ROOT,"%02x",b&255));if(!hex.toString().equals(item.getString("sha256")))throw new Exception("Update checksum did not match. The APK was rejected.");
-   verify(e,part,item.getString("version"));File apk=new File(directory,"AchievementLabs.apk");if(apk.exists()&&!apk.delete())throw new Exception("Could not replace the previous download.");if(!part.renameTo(apk))throw new Exception("Could not finish saving the update.");
-   ready=true;status="Verified update ready. Tap Install downloaded update in Settings → App.";e.notifyUser("Achievement Labs update ready",status);
+   verify(e,part,item.getString("version"));File apk=new File(directory,"XAUMobile.apk");if(apk.exists()&&!apk.delete())throw new Exception("Could not replace the previous download.");if(!part.renameTo(apk))throw new Exception("Could not finish saving the update.");
+   ready=true;status="Verified update ready. Tap Install downloaded update in Settings → App.";e.notifyUser("XAU Mobile update ready",status);
   }catch(Exception ex){status=e.safe(ex);ready=false;if(part!=null)part.delete();e.notifyUser("Update not installed",status);}finally{if(id!=-1)dm.remove(id);downloading=false;e.notice=status;try{e.emit("external",e.publicState(true),null);}catch(Exception ignored){}}});
   return new JSONObject().put("message",status);
  }
@@ -54,10 +54,10 @@ final class Updater {
   if(own.isEmpty()||!own.equals(other))throw new Exception("Update signing key differs from this installation. A matching permanent release key is required; existing data was retained.");
  }
  static void install(MainActivity activity){try{
-  File apk=new File(activity.getFilesDir(),"updates/AchievementLabs.apk");if(!ready||!apk.isFile())throw new Exception("No verified update is ready. Check for updates first.");
+  File apk=new File(activity.getFilesDir(),"updates/XAUMobile.apk");if(!ready||!apk.isFile())throw new Exception("No verified update is ready. Check for updates first.");
   // Recheck the package and signer immediately before handing the APK to Android.
   PackageInfo info=activity.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(),0);if(info==null)throw new Exception("Update file cannot be read.");verify(activity,apk,info.versionName);
-  if(!activity.getPackageManager().canRequestPackageInstalls()){new AlertDialog.Builder(activity).setMessage("Allow Achievement Labs to install updates, then return and tap Install downloaded update again.").setPositiveButton("Open Android settings",(d,w)->activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())))).setNegativeButton("Cancel",null).show();return;}
+  if(!activity.getPackageManager().canRequestPackageInstalls()){new AlertDialog.Builder(activity).setMessage("Allow XAU Mobile to install updates, then return and tap Install downloaded update again.").setPositiveButton("Open Android settings",(d,w)->activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())))).setNegativeButton("Cancel",null).show();return;}
   Uri uri=FileProvider.getUriForFile(activity,activity.getPackageName()+".updates",apk);activity.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
  }catch(Exception ex){new AlertDialog.Builder(activity).setMessage(activity.engine.safe(ex)).setPositiveButton("OK",null).show();}}
 }

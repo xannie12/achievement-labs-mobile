@@ -67,15 +67,13 @@ struct HomeProfileHero: View {
     private let columns = [GridItem(.flexible()),GridItem(.flexible())]
     var body: some View {
         VStack(alignment:.leading,spacing:20) {
-            Image("BrandWordmark")
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth:280,alignment:.leading)
-                .accessibilityLabel("Achievement Labs")
+            Text("XAU Mobile")
+                .font(.largeTitle.bold())
+                .accessibilityLabel("XAU Mobile")
             HStack(spacing:16) {
                 GameArt(url:m.account?.gamerpic ?? "",size:80,reloadKey:m.profileArtVersion).clipShape(Circle())
                 VStack(alignment:.leading,spacing:5) {
-                    Text(m.account == nil ? "Achievement Labs" : "Welcome back").font(.subheadline).foregroundStyle(.secondary)
+                    Text(m.account == nil ? "XAU Mobile" : "Welcome back").font(.subheadline).foregroundStyle(.secondary)
                     Text(m.account?.gamertag ?? "Your Xbox homepage").font(.title2.bold()).textSelection(.enabled)
                     if let account = m.account {
                         Text((account.gamerscore?.isEmpty == false ? account.gamerscore! : "—") + " G").font(.title.bold()).foregroundStyle(Color(hex:"86D7AC")).monospacedDigit()

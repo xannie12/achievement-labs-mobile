@@ -1,23 +1,15 @@
-<p align="center">
-  <img src="docs/assets/banner.svg" alt="Achievement Labs Mobile — Achievement tools. Wherever you play." width="100%">
-</p>
+<h1 align="center">XAU Mobile</h1>
 
-<h1 align="center">Achievement Labs Mobile</h1>
-
-<p align="center">Free, open-source achievement, progress, and profile tools for Android, iPhone, and iPad.</p>
+<p align="center">Free, open-source Xbox achievement unlocker and toolkit for Android, iPhone, and iPad — unlocking, LFG posts, gamerpics, and profile tools in one app.</p>
 
 <p align="center">
   <a href="android/README.md"><img src="https://img.shields.io/badge/Android-Beta-83e6ad?style=flat-square" alt="Android beta guide"></a>
   <a href="mobile/README.md"><img src="https://img.shields.io/badge/iOS_17%2B-Beta-83e6ad?style=flat-square" alt="iOS 17 and later beta guide"></a>
-  <a href="https://discord.gg/EY6AJpNfVu"><img src="https://img.shields.io/badge/Discord-Join_the_community-5865F2?style=flat-square&amp;logo=discord&amp;logoColor=white" alt="Join the Achievement Labs Discord"></a>
 </p>
 
-<p align="center">
-  <a href="android/README.md"><img src="https://img.shields.io/badge/Get_started-Android-83e6ad?style=for-the-badge&amp;labelColor=14232b" alt="Get started with the Android beta"></a>
-  <a href="mobile/README.md"><img src="https://img.shields.io/badge/Get_started-iPhone_%26_iPad-83e6ad?style=for-the-badge&amp;labelColor=14232b" alt="Get started with the iPhone and iPad beta"></a>
-</p>
+Browse games and achievement progress, unlock with editable delays and timing queues, find groups with built-in LFG, set Xbox 360 gamerpics from the full gallery, and keep presence controls alongside your Game Session. Both apps also include an offline editor for supported exported Xbox 360 profiles.
 
-Bring Achievement Labs to your phone. Browse games and achievement progress, prepare queues with editable delays, and keep presence controls alongside your Game Session. Both apps also include an offline editor for supported exported Xbox 360 profiles.
+XAU Mobile is built on [Achievement Labs Mobile](https://github.com/Achievement-Labs/achievement-labs-mobile) and uses the Achievement Labs event catalog. All credit to the Achievement Labs team for the original app and catalog work.
 
 <table>
   <tr>
