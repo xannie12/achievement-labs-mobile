@@ -26,7 +26,7 @@ public struct LFGService {
     private func parsePosts(_ data: Data) throws -> [LFGPost] {
         let root = try JSON.object(data)
         let handles = root["handles"] as? [[String: Any]] ?? root["results"] as? [[String: Any]] ?? []
-        var posts = handles.compactMap { handle -> LFGPost? in
+        let posts = handles.compactMap { handle -> LFGPost? in
             let sessionRef = handle["sessionRef"] as? [String: Any] ?? [:]
             let scid = JSON.string(sessionRef["scid"])
             let name = JSON.string(sessionRef["name"])
@@ -34,19 +34,10 @@ public struct LFGService {
             let template = JSON.string(sessionRef["templateName"] ?? sessionRef["template"])
             guard template.isEmpty || template == "global(lfg)" else { return nil }
             let info = handle["relatedInfo"] as? [String: Any] ?? [:]
-            let session = info["session"] as? [String: Any] ?? [:]
-            let system = ((session["properties"] as? [String: Any])?["system"] as? [String: Any]) ?? [:]
-            let described = system["description"] as? [String: Any]
+            let described = info["description"] as? [String: Any]
             let description = JSON.string(described?["text"] ?? info["description"] ?? handle["description"])
-            let owner = JSON.string(handle["ownerXuid"] ?? info["hostXuid"] ?? session["ownerXuid"])
+            let owner = JSON.string((info["sessionOwners"] as? [String])?.first ?? handle["ownerXuid"] ?? info["hostXuid"])
             return LFGPost(handleID: JSON.string(handle["id"]), sessionName: name, scid: scid, description: description, ownerXuid: owner)
-        }
-        // Diagnostic: if no description parsed anywhere, surface the raw
-        // shape of the first handle so the parser can be corrected.
-        if !posts.isEmpty, posts.allSatisfy({ $0.description.isEmpty }), let first = handles.first,
-           let raw = try? JSONSerialization.data(withJSONObject: first, options: [.sortedKeys]),
-           let text = String(data: raw, encoding: .utf8) {
-            posts[0].description = "RAW: " + String(text.prefix(900))
         }
         return posts
     }
