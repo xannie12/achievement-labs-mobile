@@ -46,7 +46,7 @@ public struct PublicSync {
     }
     private func get(_ url: String, limit: Int, timeout: TimeInterval = 90) async throws -> Data {
         var request = URLRequest(url:URL(string:url)!); request.timeoutInterval = timeout; request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("AchievementLabs-Mobile/0.3",forHTTPHeaderField:"User-Agent")
+        request.setValue("XAUMobile/0.3",forHTTPHeaderField:"User-Agent")
         let (data,response) = try await session.data(for:request)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode), data.count <= limit else { throw LabsError.message("Public update check failed (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)). Existing data was retained.") }
         return data

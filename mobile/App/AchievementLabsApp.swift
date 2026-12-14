@@ -250,7 +250,7 @@ struct SessionSettingsView: View {
                 Button("Cancel",role:.cancel) { deletingSaved = nil }
             } message: { Text("This removes the saved game and its loaded queue items. Other games and Xbox achievements are unchanged.") }
             .sheet(isPresented:$queueQR) { QueueQRSyncView() }
-            .fileExporter(isPresented:$exportQueues,document:queueDocument,contentType:.json,defaultFilename:"AchievementLabs-Queues") { result in if case .failure(let error) = result { m.error = error.localizedDescription } }
+            .fileExporter(isPresented:$exportQueues,document:queueDocument,contentType:.json,defaultFilename:"XAUMobile-Queues") { result in if case .failure(let error) = result { m.error = error.localizedDescription } }
             .fileImporter(isPresented:$importQueues,allowedContentTypes:[.json]) { result in
                 do { let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }; let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0; guard size <= 8*1024*1024 else { throw LabsError.message("Queue file is too large.") }; let data = try Data(contentsOf:url); Task { await m.importQueueTransfer(data) } }
                 catch { m.error = error.localizedDescription }
