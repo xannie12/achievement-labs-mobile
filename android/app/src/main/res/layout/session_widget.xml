@@ -1,5 +1,5 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="14dp" android:background="@drawable/session_widget_background">
- <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="XAU Mobile" android:textColor="#ffffff" android:textStyle="bold" android:textSize="16sp"/>
+ <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Achievement Labs" android:textColor="#ffffff" android:textStyle="bold" android:textSize="16sp"/>
  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingTop="7dp" android:gravity="center_vertical">
   <TextView android:id="@+id/widget_spoof_title" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Spoofing stopped" android:textColor="#67e68a" android:textSize="13sp" android:maxLines="2" android:ellipsize="end"/>
   <Chronometer android:id="@+id/widget_spoof_timer" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#ffffff" android:textSize="20sp"/>

@@ -15,7 +15,7 @@ struct SessionActivityCard<SpoofTimer: View, UnlockTimer: View>: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:5) {
-            Text("XAU Mobile").font(.system(size:13,weight:.semibold)).lineLimit(1)
+            Text("Achievement Labs").font(.system(size:13,weight:.semibold)).lineLimit(1)
             if stale {
                 Label("Updates paused · open app to check",systemImage:"pause.circle")
                     .font(.system(size:12)).foregroundStyle(.secondary)

@@ -19,7 +19,7 @@ import LabsMobileCore
         guard !hasRequest else { addWork(total); return }
         guard #available(iOS 26.0, *) else { status = "Requires iOS 26. Keep this app open."; return }
         let token = lease.request(total:total)
-        let identifier = (Bundle.main.bundleIdentifier ?? "org.xaumobile.app") + ".queue." + token.uuidString
+        let identifier = (Bundle.main.bundleIdentifier ?? "org.achievementlabs.mobile") + ".queue." + token.uuidString
         requestIdentifier = identifier
         let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier:identifier,using:.main) { [weak self] task in
             Task { @MainActor [weak self] in
@@ -41,7 +41,7 @@ import LabsMobileCore
             }
         }
         guard registered else { finish(success:false); status = "Background handler unavailable. Keep the app open."; return }
-        let request = BGContinuedProcessingTaskRequest(identifier:identifier,title:"XAU Mobile session",subtitle:"Queue and spoofing · requests need verification")
+        let request = BGContinuedProcessingTaskRequest(identifier:identifier,title:"Achievement Labs session",subtitle:"Queue and spoofing · requests need verification")
         request.strategy = .fail // Never leave an unattended queued request to start later.
         do {
             try BGTaskScheduler.shared.submit(request)

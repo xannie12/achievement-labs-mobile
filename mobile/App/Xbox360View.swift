@@ -46,7 +46,7 @@ private struct Xbox360WebView: UIViewRepresentable {
         func validTitle(_ id:String) -> Bool { id.range(of:"^[0-9A-F]{8}$",options:.regularExpression) != nil && id != "FFFE07D1" }
         func download(_ path:String,limit:Int) async throws -> Data {
             var request = URLRequest(url:URL(string:Self.catalogBase+path)!); request.timeoutInterval = 60; request.cachePolicy = .reloadIgnoringLocalCacheData
-            request.setValue("XAUMobile/0.3",forHTTPHeaderField:"User-Agent")
+            request.setValue("AchievementLabs-Mobile/0.3",forHTTPHeaderField:"User-Agent")
             let (data,response) = try await URLSession.shared.data(for:request)
             guard let http = response as? HTTPURLResponse,(200...299).contains(http.statusCode),data.count <= limit,
                   ["github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"].contains(http.url?.host ?? "") else { throw fail("The GPD catalog is unavailable (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)).") }

@@ -44,7 +44,7 @@ struct MobileRootView: View {
                 if ProcessInfo.processInfo.arguments.contains("--web-callback-self-test") { CallbackCaptureTestView() }
                 #endif
             }
-            .alert("XAU Mobile", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button("OK") { model.error = nil } } message: { Text(model.error ?? "") }
+            .alert("Achievement Labs", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button("OK") { model.error = nil } } message: { Text(model.error ?? "") }
             .task {
                 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("--audio-self-test") { await model.audioSelfTest(); return }
@@ -250,7 +250,7 @@ struct SessionSettingsView: View {
                 Button("Cancel",role:.cancel) { deletingSaved = nil }
             } message: { Text("This removes the saved game and its loaded queue items. Other games and Xbox achievements are unchanged.") }
             .sheet(isPresented:$queueQR) { QueueQRSyncView() }
-            .fileExporter(isPresented:$exportQueues,document:queueDocument,contentType:.json,defaultFilename:"XAUMobile-Queues") { result in if case .failure(let error) = result { m.error = error.localizedDescription } }
+            .fileExporter(isPresented:$exportQueues,document:queueDocument,contentType:.json,defaultFilename:"AchievementLabs-Queues") { result in if case .failure(let error) = result { m.error = error.localizedDescription } }
             .fileImporter(isPresented:$importQueues,allowedContentTypes:[.json]) { result in
                 do { let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }; let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0; guard size <= 8*1024*1024 else { throw LabsError.message("Queue file is too large.") }; let data = try Data(contentsOf:url); Task { await m.importQueueTransfer(data) } }
                 catch { m.error = error.localizedDescription }
@@ -367,7 +367,6 @@ struct SettingsView: View {
                 Form {
                     if category == .account { accountSettings }
                     if category == .gamerpic { gamerpicSettings }
-                    if category == .tools { toolsSettings }
                     SyncSettings(category:category)
                     if category == .library { librarySettings }
                     if category == .app { appSettings }
@@ -467,17 +466,6 @@ struct SettingsView: View {
                     Text(m.gamerpicStatus.isEmpty ? "Experimental: points your profile at an original Xbox 360 picture already hosted by Xbox. Nothing is uploaded. Undo it any time by choosing a picture in the Xbox app." : m.gamerpicStatus).font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(LabsGlassSurface())
     }
-    @ViewBuilder private var toolsSettings: some View {
-                Section("Lookup tools") {
-                    NavigationLink("XUID ↔ Gamertag lookup") { IdentityLookupView() }
-                    NavigationLink("Store ID → Title ID converter") { StoreConverterView() }
-                    NavigationLink("Looking for Group") { LFGView() }
-                    NavigationLink("Delete all friends") { SocialCleanupView() }
-                    NavigationLink("Title ID list extractor") { TitleListExtractorView() }
-
-
-                }.listRowBackground(LabsGlassSurface())
-    }
     @ViewBuilder private var librarySettings: some View {
                 Section("Appearance") { Toggle("Show Mythic for base completion", isOn: $m.showMythic); Toggle("Highlight 100% completed games", isOn: $m.highlightCompleted) }.listRowBackground(LabsGlassSurface())
                 Section("Completion indicators") {
@@ -514,11 +502,11 @@ struct SettingsView: View {
                     }
                 }.listRowBackground(LabsGlassSurface())
                 Section("Notifications") { Button("Allow notifications") { Task { await m.requestNotifications() } } }.listRowBackground(LabsGlassSurface())
-                Section("About") {
+                Section("Mobile beta") {
                     Text("Standalone iPhone and iPad app · " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown")).font(.headline)
                     Text("Bundled event data: fork v1.0.8-fork.1. Event actions use only deterministic recipes that passed mobile checks. Unsupported edition routing remains disabled. Live Xbox behaviour needs device testing. New event games sync from the public upstream feed; Windows-specific tools are not included.").font(.caption).foregroundStyle(.secondary)
                     Text("App identifier: " + (Bundle.main.bundleIdentifier ?? "Unknown")).font(.caption2).textSelection(.enabled)
-                    Link("Project on GitHub",destination: URL(string:"https://github.com/xannie12/xau-mobile")!)
+                    Link("Project on GitHub",destination: URL(string:"https://github.com/Achievement-Labs/achievement-labs-mobile")!)
                 }.listRowBackground(LabsGlassSurface())
     }
 }

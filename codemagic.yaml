@@ -1,5 +1,5 @@
 # Codemagic mirror of .github/workflows/ios-build.yml ("iOS standalone beta").
-# Produces the same unsigned IPA artifact (XAUMobile-iOS-Standalone-Unsigned
+# Produces the same unsigned IPA artifact (AchievementLabs-iOS-Standalone-Unsigned
 # equivalent: mobile/artifacts/*.ipa) on Codemagic's own macOS fleet.
 # Free individual plan: 500 macOS M2 minutes/month. Keep pay-as-you-go OFF.
 workflows:
@@ -65,9 +65,9 @@ workflows:
           mkdir -p mobile/artifacts/Payload
           cp -R mobile/build/Build/Products/Release-iphoneos/AchievementLabsMobile.app mobile/artifacts/Payload/
           cd mobile/artifacts
-          /usr/bin/zip -qry "XAUMobile-iOS-$VERSION-UNSIGNED.ipa" Payload
-          shasum -a 256 "XAUMobile-iOS-$VERSION-UNSIGNED.ipa" > SHA256.txt
-          /usr/bin/zip -qry "XAUMobile-iOS-$VERSION-UNSIGNED-ipa.zip" "XAUMobile-iOS-$VERSION-UNSIGNED.ipa" SHA256.txt
+          /usr/bin/zip -qry "AchievementLabs-iOS-$VERSION-UNSIGNED.ipa" Payload
+          shasum -a 256 "AchievementLabs-iOS-$VERSION-UNSIGNED.ipa" > SHA256.txt
+          /usr/bin/zip -qry "AchievementLabs-iOS-$VERSION-UNSIGNED-ipa.zip" "AchievementLabs-iOS-$VERSION-UNSIGNED.ipa" SHA256.txt
           cp ../README.md .
           cp ../WIDGETS.md .
           cp ../QUEUE-QR.md .

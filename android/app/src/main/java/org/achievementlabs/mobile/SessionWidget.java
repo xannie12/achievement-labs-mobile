@@ -14,7 +14,7 @@ public final class SessionWidget extends AppWidgetProvider {
   PendingResult pending=goAsync();engine.work.execute(()->{try{if(PAUSE.equals(action))engine.pause();else engine.stopSpoof();engine.push();}finally{pending.finish();}});
  }
  static PendingIntent action(Context context,String action,int code){return PendingIntent.getBroadcast(context,code,new Intent(context,SessionWidget.class).setAction(action),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
- static void pin(MainActivity ui){AppWidgetManager manager=AppWidgetManager.getInstance(ui);if(manager.isRequestPinAppWidgetSupported())manager.requestPinAppWidget(new ComponentName(ui,SessionWidget.class),null,null);else new AlertDialog.Builder(ui).setMessage("Long-press an empty area of your home screen, choose Widgets, then XAU Mobile.").setPositiveButton("OK",null).show();}
+ static void pin(MainActivity ui){AppWidgetManager manager=AppWidgetManager.getInstance(ui);if(manager.isRequestPinAppWidgetSupported())manager.requestPinAppWidget(new ComponentName(ui,SessionWidget.class),null,null);else new AlertDialog.Builder(ui).setMessage("Long-press an empty area of your home screen, choose Widgets, then Achievement Labs.").setPositiveButton("OK",null).show();}
  static void refresh(Context context){
   Context app=context.getApplicationContext();new Handler(Looper.getMainLooper()).post(()->render(app));
  }

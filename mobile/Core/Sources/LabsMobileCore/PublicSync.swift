@@ -25,12 +25,12 @@ public struct MobileRelease: Equatable {
         guard let releases = try JSONSerialization.jsonObject(with:data) as? [[String:Any]] else { throw LabsError.message("Invalid release list.") }
         var result: MobileRelease?
         for release in releases where release["draft"] as? Bool == false {
-            guard let page = URL(string:JSON.string(release["html_url"])), page.scheme == "https", page.host == "github.com", page.path.hasPrefix("/xannie12/xau-mobile/releases/tag/"), page.user == nil else { continue }
+            guard let page = URL(string:JSON.string(release["html_url"])), page.scheme == "https", page.host == "github.com", page.path.hasPrefix("/Achievement-Labs/achievement-labs-mobile/releases/tag/"), page.user == nil else { continue }
             for asset in release["assets"] as? [[String:Any]] ?? [] {
-                let name = JSON.string(asset["name"]); let prefix = "XAUMobile-iOS-"; let suffix = "-UNSIGNED.ipa"
+                let name = JSON.string(asset["name"]); let prefix = "AchievementLabs-iOS-"; let suffix = "-UNSIGNED.ipa"
                 guard name.hasPrefix(prefix), name.hasSuffix(suffix) else { continue }
                 let version = String(name.dropFirst(prefix.count).dropLast(suffix.count))
-                guard parts(version) != nil, let url = URL(string:JSON.string(asset["browser_download_url"])), url.scheme == "https", url.host == "github.com", url.user == nil, url.path.hasPrefix("/xannie12/xau-mobile/releases/download/"), url.lastPathComponent == name else { continue }
+                guard parts(version) != nil, let url = URL(string:JSON.string(asset["browser_download_url"])), url.scheme == "https", url.host == "github.com", url.user == nil, url.path.hasPrefix("/Achievement-Labs/achievement-labs-mobile/releases/download/"), url.lastPathComponent == name else { continue }
                 let candidate = MobileRelease(version:version,page:page,asset:url)
                 if result == nil || newer(version,than:result!.version) { result = candidate }
             }
@@ -46,7 +46,7 @@ public struct PublicSync {
     }
     private func get(_ url: String, limit: Int, timeout: TimeInterval = 90) async throws -> Data {
         var request = URLRequest(url:URL(string:url)!); request.timeoutInterval = timeout; request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("XAUMobile/0.3",forHTTPHeaderField:"User-Agent")
+        request.setValue("AchievementLabs-Mobile/0.3",forHTTPHeaderField:"User-Agent")
         let (data,response) = try await session.data(for:request)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode), data.count <= limit else { throw LabsError.message("Public update check failed (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)). Existing data was retained.") }
         return data
@@ -70,7 +70,7 @@ public struct PublicSync {
         return TitleSearchResponse(games:TitleSearch.merge(batches),partial:failure != nil)
     }
     public func release() async throws -> MobileRelease? {
-        try MobileRelease.latest(await get("https://api.github.com/repos/xannie12/xau-mobile/releases?per_page=100",limit:4*1024*1024))
+        try MobileRelease.latest(await get("https://api.github.com/repos/Achievement-Labs/achievement-labs-mobile/releases?per_page=100",limit:4*1024*1024))
     }
 }
 
