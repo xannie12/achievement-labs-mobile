@@ -74,7 +74,7 @@ struct LibraryGameRow: View {
         HStack(spacing:12) {
             GameArt(url:game.image,size:52)
             VStack(alignment:.leading,spacing:4) {
-                Text(game.name).font(.body.weight(.semibold)).lineLimit(2)
+                Text(game.name).font(.body.weight(.semibold)).lineLimit(1).truncationMode(.tail)
                 Text(game.platforms.joined(separator:" / ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing:5) {
                     Text("\(game.unlocked)/\(game.total > 0 ? String(game.total) : "?")").font(.caption)
