@@ -463,7 +463,7 @@ struct SettingsView: View {
                         HStack(spacing: 12) { GameArt(url: preview.absoluteString, size: 64).clipShape(RoundedRectangle(cornerRadius: 8)); Text("This picture becomes your profile picture on every Xbox surface.").font(.caption).foregroundStyle(.secondary) }
                     }
                     Button("Set as my gamerpic") { Task { await m.setXbox360Gamerpic(gamerpicURL) } }.disabled(m.account == nil || gamerpicURL.isEmpty || m.busy || m.running || m.presenceRunning)
-                    Text(m.gamerpicStatus.isEmpty ? "Experimental: points your profile at an original Xbox 360 picture already hosted by Xbox. Nothing is uploaded. Undo it any time by choosing a picture in the Xbox app." : m.gamerpicStatus).font(.caption).foregroundStyle(.secondary)
+                    if !m.gamerpicStatus.isEmpty { Text(m.gamerpicStatus).font(.caption).foregroundStyle(.secondary) }
                 }.listRowBackground(LabsGlassSurface())
     }
     @ViewBuilder private var librarySettings: some View {
