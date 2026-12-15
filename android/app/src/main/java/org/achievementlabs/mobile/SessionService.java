@@ -22,14 +22,12 @@ public final class SessionService extends Service {
  @Override public int onStartCommand(Intent intent,int flags,int id){if(intent!=null&&"stopAll".equals(intent.getAction()))stopSessions("Sessions stopped from the notification.");else if(intent!=null&&"pauseQueue".equals(intent.getAction())){engine.pause();refresh(engine);}return START_NOT_STICKY;}
  Notification notification(){
   String queue=engine.queueRunning?"Auto Unlock · "+engine.queue.length()+" queued" : engine.queueGate.finishing()?"Finishing current request":"Auto Unlock not running";
-  String spoof=engine.spoofRunning?"Spoofing "+engine.spoofTitle:"Spoofing stopped";
   PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
   PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,SessionService.class).setAction("stopAll"),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
   PendingIntent pause=PendingIntent.getService(this,2,new Intent(this,SessionService.class).setAction("pauseQueue"),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
   String next=engine.queueRunning?engine.nextQueueGame+" · "+engine.nextQueueName+"\n"+(engine.nextAt>0?"Next action "+android.text.format.DateFormat.format("HH:mm:ss",engine.nextAt):"Checking / submitting…"):"";
-  Notification.Builder b=new Notification.Builder(this,"sessions").setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(engine.preview?"Gamerscore Labs · offline background test":"Gamerscore Labs is running").setContentText(queue+" · "+spoof).setStyle(new Notification.BigTextStyle().bigText(queue+"\n"+spoof+"\n"+next)).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE).setVisibility(Notification.VISIBILITY_PRIVATE).addAction(new Notification.Action.Builder(null,"Stop all",stop).build());
+  Notification.Builder b=new Notification.Builder(this,"sessions").setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(engine.preview?"Gamerscore Labs · offline background test":"Gamerscore Labs is running").setContentText(queue).setStyle(new Notification.BigTextStyle().bigText(queue+"\n"+next)).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE).setVisibility(Notification.VISIBILITY_PRIVATE).addAction(new Notification.Action.Builder(null,"Stop all",stop).build());
   if(engine.queueRunning&&engine.nextAt>System.currentTimeMillis())b.setWhen(engine.nextAt).setUsesChronometer(true).setChronometerCountDown(true);
-  else if(engine.spoofRunning&&engine.spoofStarted>0)b.setWhen(engine.spoofStarted).setUsesChronometer(true);
   if(engine.queueRunning)b.addAction(new Notification.Action.Builder(null,"Pause queue",pause).build());return b.build();
  }
  void update(){try{getSystemService(NotificationManager.class).notify(ID,notification());}catch(SecurityException e){stopSessions("Notification permission was removed; sessions paused.");}}

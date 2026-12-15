@@ -30,7 +30,12 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var rowResults: [String: String] = [:]
     @Published var baseCompleted = Set<String>()
     @Published var selectedTab = 0
-    @Published var error: String?
+    @Published var error: String? {
+        didSet {
+            guard let value = error, let range = value.range(of: " Server said:") else { return }
+            error = String(value[..<range.lowerBound]) + " Details are in Settings, then Diagnostics."
+        }
+    }
     @AppStorage("queueDelay") var queueDelay = 60.0
     @AppStorage("stopOnFailure") var stopOnFailure = true
     @AppStorage("gpdContribute") var gpdContribute = false
@@ -51,7 +56,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var pendingPCEventOnly = false
     @Published var pendingPCAccount: Account?
     private var pendingPCExpiry: Date?
-    @Published var pcSyncStatus = "Import an encrypted transfer exported from the PC app."
+    @Published var pcSyncStatus = "Scan a saved queue code shared from another phone."
     @AppStorage("autoSyncEvents") var autoSyncEvents = true
     @AppStorage("autoRefreshLibrary") var autoRefreshLibrary = true
     private var lifecycleRunning = false
@@ -766,7 +771,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             } catch is CancellationError { }
             catch {
                 if Task.isCancelled { return }
-                self.rememberTransport(error); self.backgroundHadFailure = true; self.spoofStopReason = "Heartbeat failed: " + error.localizedDescription; self.spoofStatus = self.spoofStopReason
+                self.rememberTransport(error); self.backgroundHadFailure = true; self.spoofStopReason = "Heartbeat failed. Details are in Settings, then Diagnostics."; self.spoofStatus = self.spoofStopReason
                 if let failure = error as? XboxHTTPFailure {
                     self.spoofDiagnostics = "Title spoofing · " + Date().formatted(date:.numeric,time:.standard) + "\nTitle ID: " + title + "\nSign-in profile: " + (self.account?.loginProfile ?? "Manual / previous beta") + "\nPresence request: " + "Account authorization" + "\n" + failure.diagnostic
                     if failure.status == 403 {
@@ -778,11 +783,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                         catch { self.spoofDiagnostics += "\nIndependent profile check: unavailable." }
                     }
                 }
-                var guidance = ""
-                if let failure = error as? XboxHTTPFailure, failure.status == 403, self.account?.loginProfile != "PC transfer" {
-                    guidance = "\nFor title spoofing, scan the PC app’s full sign-in QR. An event-token-only QR does not supply spoofing authorization."
-                }
-                self.error = "Title spoofing stopped: \(error.localizedDescription)" + guidance
+                self.error = "Title spoofing stopped. Details are in Settings, then Diagnostics."
                 if self.stopOnPresenceFailure { self.pauseQueue() }
                 if self.notifyPresenceFailure { await self.notify("Title spoofing stopped", body: "Open Gamerscore Labs to review the heartbeat error.") }
             }
@@ -851,12 +852,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     func updateSessionCard() {
         let accepted = queue.filter { QueuePolicy.terminal($0.status) }.count
         let queueText = running ? "Queue \(accepted)/\(queue.count) processed" : (queue.isEmpty ? "No queue running" : "Queue ready")
-        let spoofText: String
-        if let start = presenceStarted, presenceRunning {
-            let seconds = max(0,Int(Date().timeIntervalSince(start)))
-            spoofText = String(format:"Spoof %02d:%02d",seconds/60,seconds%60)
-        } else { spoofText = "Spoof stopped" }
-        continuedQueue.update(title:presenceRunning && !running ? "Title spoofing active" : "Gamerscore Labs",subtitle:spoofText+" · "+queueText)
+        continuedQueue.update(title:"Gamerscore Labs",subtitle:queueText)
         let current = nextQueueItem
         let expiry = SessionTiming.spoofExpiry(lastHeartbeat:lastHeartbeat,started:presenceStarted)
         let stale = SessionTiming.staleDate(now:Date(),spoofExpiry:presenceRunning ? expiry : nil,nextAction:nextAction,queueRunning:running)

@@ -41,7 +41,7 @@ import LabsMobileCore
             }
         }
         guard registered else { finish(success:false); status = "Background handler unavailable. Keep the app open."; return }
-        let request = BGContinuedProcessingTaskRequest(identifier:identifier,title:"Gamerscore Labs session",subtitle:"Queue and spoofing · requests need verification")
+        let request = BGContinuedProcessingTaskRequest(identifier:identifier,title:"Gamerscore Labs session",subtitle:"Auto Unlock queue · requests need verification")
         request.strategy = .fail // Never leave an unattended queued request to start later.
         do {
             try BGTaskScheduler.shared.submit(request)
@@ -71,7 +71,7 @@ import LabsMobileCore
         guard let token = lease.identifier, lease.finish(token) else { return }
         active = false
         if #available(iOS 26.0, *), let task = platformTask as? BGContinuedProcessingTask {
-            task.expirationHandler = nil; task.updateTitle(success ? "Background task completed" : "Background task ended",subtitle:"Open app for current queue and spoofing status"); task.setTaskCompleted(success:success)
+            task.expirationHandler = nil; task.updateTitle(success ? "Background task completed" : "Background task ended",subtitle:"Open app for current queue status"); task.setTaskCompleted(success:success)
         }
         platformTask = nil
         if let identifier = requestIdentifier { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:identifier) }

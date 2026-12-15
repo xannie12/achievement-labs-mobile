@@ -213,7 +213,6 @@ struct SessionSettingsView: View {
                     DisclosureGroup("Queue options",isExpanded:$options) {
                         Toggle("Stop on failure",isOn:$m.stopOnFailure)
                         Toggle("Notify on unlock failure",isOn:$m.notifyUnlockFailure)
-                        Toggle("Stop if spoofing fails",isOn:$m.stopOnPresenceFailure)
                         Toggle("Notify on completion",isOn:$m.notifyCompletion)
                         Stepper("New item: \((m.queueDelay / 60).formatted()) min",value:Binding(get:{m.queueDelay / 60},set:{m.queueDelay=$0*60}),in:0...525600,step:1)
                         Button("Save queue delays") { m.saveQueue() }.disabled(m.running)
@@ -311,43 +310,6 @@ struct QueueRow: View {
         }
     }
 }
-struct PresenceSections: View {
-    @EnvironmentObject var m: MobileModel
-    var body: some View {
-        Group {
-                Section {
-                    VStack(alignment:.leading,spacing:12) {
-                    TextField("Title ID",text:$m.presenceTitle).keyboardType(.numbersAndPunctuation).submitLabel(.done).onSubmit { Task { await m.lookupTitle(m.presenceTitle) } }.disabled(m.presenceRunning)
-                    if let game = m.gameForTitle(m.presenceTitle) { GameHeader(game:game) }
-                    if let start = m.presenceStarted { LabeledContent("Session elapsed") { Text(start,style:.timer).monospacedDigit() } }
-                    if let hours = m.playedHours[m.presenceTitle] { LabeledContent("Xbox-recorded playtime",value:String(format:"%.2f hours",hours)).font(.caption) }
-                    HStack {
-                        Button("Start spoofing",systemImage:"play.fill") { m.startPresence(m.presenceTitle) }.disabled(m.account == nil || m.presenceRunning || m.busy || !JSON.numeric(m.presenceTitle))
-                        Spacer()
-                        Button("Stop",systemImage:"stop.fill",role:.destructive) { Task { await m.stopPresence() } }.disabled(!m.presenceRunning)
-                    }.buttonStyle(.borderless)
-                    Text(m.spoofStatus).font(.caption).foregroundStyle(.secondary)
-                    if m.extendedAudio.active { Text(m.extendedAudio.status).font(.caption).foregroundStyle(Color(hex:"86D7AC")) }
-                    if m.continueSpoofInBackground || m.continueQueueInBackground { Text(m.extendedAudio.active ? m.extendedAudio.status : m.continuedQueue.status).font(.caption2).foregroundStyle(.secondary) }
-                    }.activeSessionHighlight(m.presenceRunning)
-                }
-                if !m.spoofDiagnostics.isEmpty {
-                    Section("Spoofing diagnostics") {
-                        Text(m.spoofDiagnostics).font(.caption.monospaced()).textSelection(.enabled)
-                        Button("Copy diagnostics",systemImage:"doc.on.doc") { UIPasteboard.general.string = m.spoofDiagnostics }
-                        Text("Includes status, profile choice and server codes. Authorization and event tokens are excluded.").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                Section {
-                    Toggle("Notify if spoofing stops",isOn:$m.notifyPresenceFailure)
-                    Button("Refresh Xbox playtime") { Task { await m.readPlaytime(m.presenceTitle) } }.disabled(m.account == nil || !JSON.numeric(m.presenceTitle))
-                    Text("Background spoofing can use a finite session when enabled in Settings → App. For system-task mode, wait for a grant before leaving; for extended mode, wait for “Extended audio active”. iOS or audio interruptions can stop it. Xbox-recorded playtime can update later.").font(.caption2).foregroundStyle(.secondary)
-                }.font(.subheadline)
-        }
-            .task(id:m.presenceTitle) { do { try await Task.sleep(nanoseconds:400_000_000); try Task.checkCancellation(); await m.lookupTitle(m.presenceTitle); await m.readPlaytime(m.presenceTitle) } catch {} }
-    }
-}
-
 struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var signInURL = ""
@@ -357,7 +319,6 @@ struct SettingsView: View {
     @State private var authorization = ""
     @State private var eventToken = ""
     @State private var reveal = false
-    @State private var pcSync = false
     @State private var category: SettingsCategory = SettingsCategory.previewDefault
     var body: some View {
         NavigationStack {
@@ -378,7 +339,6 @@ struct SettingsView: View {
             .toolbar {
                 Button { Task { await m.refreshGames() } } label: { Image(systemName: "arrow.clockwise") }.disabled(m.account == nil || m.busy || m.running || m.presenceRunning).accessibilityLabel("Refresh profile")
             }
-            .sheet(isPresented:$pcSync) { PCSyncView(startScanning:true) }
             .sheet(item:$embeddedLogin) { page in
                 EmbeddedSignIn(url:page.url, onComplete: { redirect in
                     embeddedLogin = nil
@@ -411,8 +371,6 @@ struct SettingsView: View {
                     Text(m.account?.gamertag ?? "Not connected")
                     if let profile = m.account?.loginProfile { Text("Current session: " + profile).font(.caption).foregroundStyle(.secondary) }
                     Picker("Sign-in profile",selection:$m.loginProfile) { ForEach(LoginProfile.allCases) { Text($0.rawValue).tag($0.rawValue) } }.disabled(m.busy || m.running || m.presenceRunning)
-                    Button("Scan QR codes",systemImage:"qrcode.viewfinder") { pcSync = true }.disabled(m.busy || m.running || m.presenceRunning)
-                    Text("For title spoofing, use the PC’s full Sign-in + event token QR. Event-token-only sync leaves account authorization unchanged.").font(.caption).foregroundStyle(.secondary)
                     Text("Profile changes apply when you sign in again.").font(.caption2).foregroundStyle(.secondary)
                     Toggle("Remember sign-in",isOn:$m.rememberSignIn).disabled(m.busy || m.refreshingSignIn || m.running || m.presenceRunning).onChange(of:m.rememberSignIn) { _,_ in Task { await m.updateRememberSignIn() } }
                     Picker("Sign-in browser",selection:$m.signInBrowser) { Text("In app").tag("In app"); Text("Safari").tag("Safari") }.disabled(m.busy || m.refreshingSignIn)
@@ -441,7 +399,7 @@ struct SettingsView: View {
                 }
                 Section("Event token") {
                     Button("Refresh event token now") { Task { await m.testMobileEventToken() } }.disabled(m.account == nil || m.busy || m.refreshingSignIn || m.running || m.presenceRunning)
-                    Text(m.eventTokenProbeStatus.isEmpty ? "After Xbox iOS browser sign-in with Remember sign-in enabled, the app requests an event token automatically on opening and before event actions. This button requests a fresh one now. PC transfer remains optional; an existing token is kept if issuance fails." : m.eventTokenProbeStatus).font(.caption).foregroundStyle(.secondary)
+                    Text(m.eventTokenProbeStatus.isEmpty ? "After Xbox iOS browser sign-in with Remember sign-in enabled, the app requests an event token automatically on opening and before event actions. This button requests a fresh one now. An existing token is kept if issuance fails." : m.eventTokenProbeStatus).font(.caption).foregroundStyle(.secondary)
                     TimelineView(.periodic(from:Date(),by:60)) { context in Text(EventTokenLifetime.status(m.account,at:context.date)).font(.caption).foregroundStyle(.secondary) }
                     Text("Issued expiry is supplied by Xbox. A token can be rejected earlier; an unknown expiry does not mean it is valid.").font(.caption2).foregroundStyle(.secondary)
                     DisclosureGroup("Manual / PC token") {
@@ -465,18 +423,11 @@ struct SettingsView: View {
     }
     @ViewBuilder private var appSettings: some View {
                 Section("Background sessions · experimental") {
-                    Toggle("Allow standalone background spoofing",isOn:$m.continueSpoofInBackground).disabled(m.running || m.presenceRunning).onChange(of:m.continueSpoofInBackground) { _,_ in m.updateBackgroundPreference() }
-                    if m.continueSpoofInBackground {
-                        Toggle("Extended background audio",isOn:$m.useExtendedAudio).disabled(m.running || m.presenceRunning)
-                        Stepper("Spoof session limit: \(Int(m.spoofBackgroundMinutes)) min",value:$m.spoofBackgroundMinutes,in:5...120,step:5).disabled(m.running || m.presenceRunning)
-                        Text("Extended mode loops silent audio and mixes with other media. It may use more battery. Calls or audio interruptions stop it; resume manually. Starts only when you explicitly start spoofing. Its Live Activity uses a system-rendered ticking timer.").font(.caption2).foregroundStyle(.secondary)
+                    if m.continuedQueue.available {
+                        Toggle("Continue queue in background",isOn:$m.continueQueueInBackground).disabled(m.running).onChange(of:m.continueQueueInBackground) { _,_ in m.updateBackgroundPreference() }
                     }
-                    if m.continuedQueue.available || m.useExtendedAudio {
-                        Toggle("Continue queue in background",isOn:$m.continueQueueInBackground).disabled(m.running || m.presenceRunning).onChange(of:m.continueQueueInBackground) { _,_ in m.updateBackgroundPreference() }
-                        Toggle("Keep spoofing alongside queue",isOn:$m.continueSpoofWithQueue).disabled(m.running || m.presenceRunning || !m.continueQueueInBackground)
-                    }
-                    Text(m.extendedAudio.active ? m.extendedAudio.status : m.continuedQueue.status).font(.caption)
-                    Text("System-task mode requires iOS 26 and a grant before leaving. Extended audio works only during your finite spoofing session. iOS can still stop either mode. Accepted actions need Xbox verification. Either session can start first; extended mode is shared once spoofing begins.").font(.caption2).foregroundStyle(.secondary)
+                    Text(m.continuedQueue.status).font(.caption)
+                    Text("Background queue continuation requires iOS 26 and a grant before leaving. iOS can still stop it. Accepted actions need Xbox verification.").font(.caption2).foregroundStyle(.secondary)
                     Text("When background mode is enabled, remembered sign-in and queue files remain accessible after the first device unlock. They stay protected on this device.").font(.caption2).foregroundStyle(.secondary)
                 }
                 Section("Notifications") { Button("Allow notifications") { Task { await m.requestNotifications() } } }

@@ -2,7 +2,6 @@ import SwiftUI
 import LabsMobileCore
 struct HomeView: View {
     @EnvironmentObject var m: MobileModel
-    @State private var sync = false
     @State private var embeddedLogin: SignInPage?
     @State private var safariPending = false
     @State private var redirect = ""
@@ -39,8 +38,6 @@ struct HomeView: View {
                         if m.signInBrowser == "Safari" { safariPending = true; openURL(url) }
                         else { embeddedLogin = SignInPage(url:url) }
                     } } label: { Label("Sign in with Microsoft",systemImage:"person.crop.circle.badge.checkmark") }.disabled(m.busy || m.running || m.presenceRunning)
-                    Button { sync = true } label: { Label("Sync from PC",systemImage:"qrcode.viewfinder") }.disabled(m.busy || m.running || m.presenceRunning)
-                    Text("Scan the codes from the mobile icon in the PC app, or use normal Microsoft sign-in.").font(.caption).foregroundStyle(.secondary)
                 }
                 if safariPending {
                     Section("Finish Safari sign-in") {
@@ -51,7 +48,6 @@ struct HomeView: View {
             }.listSectionSpacing(4).labsPage().navigationTitle("Home").navigationBarTitleDisplayMode(.inline)
             .refreshable { await m.refreshGames() }
             .toolbar { Button { Task { await m.refreshGames() } } label: { Image(systemName:"arrow.clockwise") }.disabled(m.account == nil || m.busy).accessibilityLabel("Refresh profile and library") }
-            .sheet(isPresented:$sync) { PCSyncView() }
             .sheet(item:$embeddedLogin) { page in
                 EmbeddedSignIn(url:page.url,onComplete: { value in
                     embeddedLogin = nil; Task { await m.finishBrowserLogin(value) }
@@ -89,7 +85,7 @@ struct HomeProfileHero: View {
                     metric("100% complete",value:m.games.filter(\.complete).count.formatted(),icon:"checkmark.seal")
                 }
                 Text("Library totals · Mythic count reflects known completions").font(.caption2).foregroundStyle(.secondary)
-            } else { Text("Sign in with Microsoft or scan your PC’s private sync codes to get started.").font(.subheadline).foregroundStyle(.secondary) }
+            } else { Text("Sign in with Microsoft to get started.").font(.subheadline).foregroundStyle(.secondary) }
         }.padding(.vertical,8)
     }
     private func metric(_ title:String,value:String,icon:String) -> some View {

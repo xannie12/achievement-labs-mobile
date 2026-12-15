@@ -39,10 +39,9 @@ struct SyncSettings: View {
             Section("Library") { Toggle("Refresh on opening and sign-in",isOn:$m.autoRefreshLibrary) }
             }
             if category == .sync {
-            Section("PC sync") {
-                Button("Scan QR codes",systemImage:"qrcode.viewfinder") { scanImmediately = true; pcSync = true }.disabled(m.busy || m.running || m.presenceRunning)
-                Button("PC sync / import file",systemImage:"desktopcomputer") { scanImmediately = false; pcSync = true }.disabled(m.busy || m.running || m.presenceRunning)
-                Text("Click the mobile icon on PC. Select full sign-in, sign-in only, or event-token-only QR. Transfers expire after 10 minutes; encrypted file import remains available.").font(.caption2).foregroundStyle(.secondary)
+            Section("Saved queues") {
+                Button("Scan queue QR",systemImage:"qrcode.viewfinder") { scanImmediately = true; pcSync = true }.disabled(m.busy || m.running || m.presenceRunning)
+                Text("Import a saved queue shared from another phone with a queue QR code. Imported queues stay paused.").font(.caption2).foregroundStyle(.secondary)
             }
             Section("Event data sync") {
                 Toggle("Sync new event games automatically",isOn:$m.autoSyncEvents)
@@ -77,19 +76,11 @@ struct PCSyncView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("QR sync") {
-                    Button("Scan QR codes",systemImage:"qrcode.viewfinder") { scanning = true }.disabled(m.busy)
-                    Text("Scan sign-in, event-token or saved queue codes from your own device. The scanner recognises the type automatically. Keep the looping codes in view.").font(.caption).foregroundStyle(.secondary)
+                Section("Queue QR") {
+                    Button("Scan queue QR",systemImage:"qrcode.viewfinder") { scanning = true }.disabled(m.busy)
+                    Text("Scan a saved queue code shared from another phone. Keep the looping codes in view.").font(.caption).foregroundStyle(.secondary)
                 }
-                Section("Encrypted file fallback") {
-                    Button(file == nil ? "Choose .labslink file" : "Choose another file") { importing = true }
-                    SecureField("Pairing key from PC",text:$key).textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Verify PC account") {
-                        guard let data = file else { return }; let value = key; file = nil; key = ""; pendingQueue = nil
-                        Task { await m.preparePCTransfer(data,key:value) }
-                    }.disabled(file == nil || key.isEmpty || m.busy)
-                    Text(m.pcSyncStatus).font(.caption).foregroundStyle(.secondary)
-                }
+                Text(m.pcSyncStatus).font(.caption).foregroundStyle(.secondary)
                 if let data = pendingQueue {
                     Section("Saved game queues detected") {
                         Text(queueSummary).font(.headline)
@@ -98,16 +89,8 @@ struct PCSyncView: View {
                         Button("Cancel import",role:.cancel) { pendingQueue = nil }
                     }
                 }
-                if let imported = m.pendingPCAccount {
-                    Section("Verified account") {
-                        Text(imported.gamertag).font(.headline)
-                        if !m.pendingPCEventOnly { Button("Connect this PC account") { m.usePCTransfer(eventOnly:false) } }
-                        if !m.pendingPCSignInOnly, m.account?.xuid == imported.xuid, !imported.eventToken.isEmpty { Button("Import event token only") { m.usePCTransfer(eventOnly:true) } }
-                        Text(m.pendingPCEventOnly ? "This QR contains only the event token. Your existing mobile sign-in and renewal stay in place." : "Connecting imports current authorization. Sign-in-only codes preserve an existing event token for the same account; full codes also import the event token. Microsoft renewal credentials remain on PC. Event-only import preserves your remembered mobile sign-in.").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
             }.disabled(m.running || m.presenceRunning)
-            .navigationTitle("QR & PC sync").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Queue QR").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { m.pendingPCAccount = nil; key = ""; file = nil; dismiss() }.disabled(m.busy) } }
             .sheet(isPresented:$scanning) { PCQRScanner { data,key in
                 scanning = false; pendingQueue = nil; m.pendingPCAccount = nil
@@ -118,16 +101,8 @@ struct PCSyncView: View {
                         let transfer = try JSONDecoder().decode(QueueTransfer.self,from:data); try transfer.validate(owner:owner)
                         pendingQueue = data; queueSummary = "\(transfer.games.count) games Â· \(transfer.games.reduce(0) { $0+$1.items.count }) achievements"; m.pcSyncStatus = "Saved game queue QR detected. Review before importing."
                     } catch { m.pcSyncStatus = error.localizedDescription }
-                } else { Task { await m.preparePCTransfer(data,key:key) } }
+                } else { m.pcSyncStatus = "That code is not a saved queue code." }
             } }
-            .fileImporter(isPresented:$importing,allowedContentTypes:[.item],allowsMultipleSelection:false) { result in
-                do {
-                    guard let url = try result.get().first else { return }
-                    let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    guard try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0 <= 128*1024 else { throw LabsError.message("Transfer file is too large.") }
-                    file = try Data(contentsOf:url); m.pcSyncStatus = "File selected. Enter its separate pairing key."
-                } catch { m.pcSyncStatus = error.localizedDescription }
-            }
         }.task {
             if startScanning && !startedScan {
                 startedScan = true

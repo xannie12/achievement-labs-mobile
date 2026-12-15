@@ -40,15 +40,13 @@ public struct XboxService {
         guard (200...299).contains(http.statusCode) else {
             let detail: String
             if endpoint == "presence-heartbeat.xboxlive.com", http.statusCode == 403 {
-                detail = "Xbox refused title spoofing (403). A working library login does not guarantee heartbeat access. See Spoofing diagnostics for the server code and independent login check."
+                detail = "Xbox refused title spoofing (403). Details are in Settings, then Diagnostics."
             } else if http.statusCode == 401 {
                 detail = event ? "The collector rejected authorization (401). Check the event token and account authorization." : "Xbox account authorization expired or was rejected (401). Sign in again."
             } else if http.statusCode == 403 {
                 detail = event ? "Xbox refused the event request (403)." : "Xbox refused access to \(endpoint) (403). Permissions or profile privacy may restrict this request."
             } else { detail = "Xbox returned HTTP \(http.statusCode) from \(endpoint)." }
-            let body = String(data:data,encoding:.utf8)?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
-            let excerpt = body.isEmpty ? "" : " Server said: " + String(body.prefix(300))
-            throw XboxHTTPFailure(status:http.statusCode,endpoint:endpoint,message:detail + excerpt,response:http,data:data)
+            throw XboxHTTPFailure(status:http.statusCode,endpoint:endpoint,message:detail,response:http,data:data)
         }
     }
     /// Shared authenticated request for the toolkit features (profile,

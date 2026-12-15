@@ -113,19 +113,3 @@ struct ProfileTile: View {
         VStack(spacing:2) { Text(value).font(.headline).monospacedDigit(); Text(label).font(.caption2).foregroundStyle(.secondary) }.frame(maxWidth:.infinity)
     }
 }
-struct SpoofSummary: View {
-    @EnvironmentObject var m: MobileModel
-    var body: some View {
-        HStack(spacing:10) {
-            if let game = m.gameForTitle(m.presenceTitle) { GameArt(url:game.image,size:32) }
-            VStack(alignment:.leading,spacing:3) {
-                Text(m.gameForTitle(m.presenceTitle)?.name ?? "Title \(m.presenceTitle)").font(.caption.weight(.semibold)).lineLimit(1)
-                if let start = m.presenceStarted { Text(start,style:.timer).font(.caption.monospacedDigit()).foregroundStyle(Color(hex:"86D7AC")) }
-                else { Text(m.presenceRunning ? "Connecting…" : "Stopped").font(.caption2).foregroundStyle(.secondary) }
-            }
-            Spacer()
-            Button("Open") { m.selectedTab = 1 }.font(.caption)
-        }.activeSessionHighlight(m.presenceRunning)
-    }
-}
-
