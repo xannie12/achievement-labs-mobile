@@ -117,6 +117,10 @@ struct LFGView: View {
     @State private var mine: [LFGPost] = []
     @State private var status = ""
     @State private var working = false
+    @State private var searchQuery = ""
+    @State private var searchResults: [Game] = []
+    @State private var searching = false
+    @State private var showUnsupported = false
     private var effectiveSCID: String {
         let manual = manualSCID.trimmingCharacters(in: .whitespacesAndNewlines)
         return manual.isEmpty ? (selected?.serviceConfigID ?? "") : manual
@@ -127,8 +131,64 @@ struct LFGView: View {
         guard !q.isEmpty else { return Array(all.prefix(12)) }
         return Array(all.filter { $0.name.localizedCaseInsensitiveContains(q) }.prefix(12))
     }
+    private var rankedResults: [Game] {
+        searchResults.sorted { (m.searchRank($0), $0.name) < (m.searchRank($1), $1.name) }
+    }
+    private var visibleResults: [Game] {
+        if showUnsupported { return rankedResults }
+        let supported = rankedResults.filter { m.searchRank($0) < 2 }
+        return supported.isEmpty ? rankedResults : supported
+    }
+    private func selectSearched(_ game: Game) {
+        working = true
+        Task {
+            if let scid = await m.runTool({ account, api in try await TitleListExtractor(service: api).serviceConfigID(titleID: game.id, account: account) }) {
+                selected = TitleListEntry(titleID: game.id, name: game.name, productID: "", serviceConfigID: scid)
+                status = ""
+            } else {
+                status = "No SCID found for \(game.name). Pick another edition, or enter a SCID manually below. Details are in Settings, then Diagnostics."
+            }
+            working = false
+        }
+    }
+    private func runSearch() async {
+        searching = true; showUnsupported = false; searchResults = []
+        defer { searching = false }
+        do {
+            let response = try await PublicSync().searchTitleResults(searchQuery)
+            searchResults = response.games
+            status = searchResults.isEmpty ? "No games found. Try another name or enter a Title ID." : ""
+        } catch {
+            status = "Search unavailable. Try again, or enter a Title ID. Details are in Settings, then Diagnostics."
+        }
+    }
     var body: some View {
         Form {
+            Section("Search any game") {
+                TextField("Game name or Title ID", text: $searchQuery).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+                    .onSubmit { if !searching { Task { await runSearch() } } }
+                Button("Search all games") { Task { await runSearch() } }
+                    .disabled(searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || searching || working)
+                if searching { ProgressView() }
+                ForEach(visibleResults) { game in
+                    Button { selectSearched(game) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(game.name).foregroundStyle(.primary)
+                                Text("Title ID \(game.id) · \(game.platforms.isEmpty ? "Platform unavailable" : game.platforms.joined(separator: " / "))").font(.caption).foregroundStyle(.secondary)
+                                if let badge = m.searchBadge(game) { Text(badge).font(.caption2).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            if selected?.titleID == game.id { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+                        }
+                    }.disabled(working || searching || m.account == nil)
+                }
+                if rankedResults.count > visibleResults.count {
+                    Button(showUnsupported ? "Hide unsupported results" : "Show \(rankedResults.count - visibleResults.count) unsupported results") { showUnsupported.toggle() }
+                        .font(.caption)
+                }
+                Text("Pick any game, even one not in your library. Its SCID fills in automatically.").font(.caption2).foregroundStyle(.secondary)
+            }
             Section("Game") {
                 if !gamesLoaded {
                     Button("Load my games") {
@@ -177,7 +237,7 @@ struct LFGView: View {
                 }
                 DisclosureGroup("Enter a SCID manually") {
                     TextField("Game SCID (UUID)", text: $manualSCID).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Text("Only needed for a game that is not in your title history. When filled in, it overrides the picker.").font(.caption2).foregroundStyle(.secondary)
+                    Text("Optional override. Search or the picker fills this in automatically.").font(.caption2).foregroundStyle(.secondary)
                 }
             }
             Section("Find posts") {
