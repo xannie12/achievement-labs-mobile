@@ -41,7 +41,7 @@ import LabsMobileCore
             }
         }
         guard registered else { finish(success:false); status = "Background handler unavailable. Keep the app open."; return }
-        let request = BGContinuedProcessingTaskRequest(identifier:identifier,title:"Achievement Labs session",subtitle:"Queue and spoofing · requests need verification")
+        let request = BGContinuedProcessingTaskRequest(identifier:identifier,title:"Gamerscore Labs session",subtitle:"Queue and spoofing · requests need verification")
         request.strategy = .fail // Never leave an unattended queued request to start later.
         do {
             try BGTaskScheduler.shared.submit(request)

@@ -18,7 +18,7 @@ public struct QRTransferCollector {
               fields[1].allSatisfy({ "0123456789abcdef".contains($0) }),
               let index = Int(fields[2]), let count = Int(fields[3]), (1...256).contains(count),
               (0..<count).contains(index), !fields[4].isEmpty, fields[4].count <= 800 else {
-            throw LabsError.message("Scan an Achievement Labs sign-in, event-token or saved queue code.")
+            throw LabsError.message("Scan a Gamerscore Labs sign-in, event-token or saved queue code.")
         }
         if let digest { guard digest == fields[1], total == count, format == fields[0] else { throw LabsError.message("Different transfer detected. Reset the scanner to scan a new transfer.") } }
         else { digest = fields[1]; total = count; format = fields[0] }

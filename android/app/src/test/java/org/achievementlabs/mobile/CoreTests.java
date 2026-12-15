@@ -3,22 +3,22 @@ import org.junit.Test;import static org.junit.Assert.*;import org.json.*;import 
 public class CoreTests {
  @Test public void androidUpdaterIgnoresOtherPlatformsAndUntrustedDownloads()throws Exception{
   assertEquals("https://github.com/Achievement-Labs/achievement-labs-mobile",Updater.REPOSITORY);
-  assertEquals("https://api.github.com/repos/Achievement-Labs/achievement-labs-mobile/releases?per_page=100",Updater.RELEASES_API);
+  assertEquals("https://api.github.com/repos/xannie12/achievement-labs-mobile/releases?per_page=100",Updater.RELEASES_API);
   assertEquals("https://achievement-labs.github.io/achievement-labs-catalog/mobile/v2/index.json",CatalogFeed.INDEX);
   assertTrue(Net.publicData(new URL(CatalogFeed.INDEX)));assertTrue(Net.publicData(new URL(CatalogFeed.SIGNATURE)));
   assertTrue(Net.publicData(new URL(CatalogFeed.BASE+"titles/7.0123456789ab.json")));
   assertFalse(Net.publicData(new URL(CatalogFeed.BASE+"titles/7.json")));
   assertFalse(Net.publicData(new URL("https://achievement-labs.github.io/achievement-labs-catalog/mobile/catalogue.json")));
   assertFalse(Net.publicData(new URL("https://achievement-labs.github.io/other/catalogue.json")));
-  String page="https://github.com/Achievement-Labs/achievement-labs-mobile/releases/tag/android-v0.3.0";
-  String download="https://github.com/Achievement-Labs/achievement-labs-mobile/releases/download/android-v0.3.0/AchievementLabs-Android-0.3.0.apk";
-  JSONObject asset=new JSONObject().put("name","AchievementLabs-Android-0.3.0.apk").put("browser_download_url",download).put("size",100).put("digest","sha256:"+"a".repeat(64));
+  String page="https://github.com/xannie12/achievement-labs-mobile/releases/tag/android-v0.3.0";
+  String download="https://github.com/xannie12/achievement-labs-mobile/releases/download/android-v0.3.0/GamerscoreLabs-Android-0.3.0.apk";
+  JSONObject asset=new JSONObject().put("name","GamerscoreLabs-Android-0.3.0.apk").put("browser_download_url",download).put("size",100).put("digest","sha256:"+"a".repeat(64));
   JSONObject release=new JSONObject().put("html_url",page).put("assets",new JSONArray().put(asset));
   assertEquals("0.3.0",Updater.choose(new JSONArray().put(release)).getString("version"));
   asset.put("browser_download_url",download.replace("Achievement-Labs/achievement-labs-mobile","thevampirebat/achievement-labs"));assertNull(Updater.choose(new JSONArray().put(release)));
   asset.put("browser_download_url","https://example.com/other.apk");assertNull(Updater.choose(new JSONArray().put(release)));
   asset.put("browser_download_url",download).put("name","AchievementLabs-Windows.exe");assertNull(Updater.choose(new JSONArray().put(release)));
-  asset.put("name","AchievementLabs-Android-0.3.0.apk");release.put("draft",true);assertNull(Updater.choose(new JSONArray().put(release)));
+  asset.put("name","GamerscoreLabs-Android-0.3.0.apk");release.put("draft",true);assertNull(Updater.choose(new JSONArray().put(release)));
  }
 
  @Test public void finalAchievementPageNeverRequestsLiteralNull()throws Exception{

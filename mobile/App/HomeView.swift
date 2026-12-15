@@ -70,11 +70,11 @@ struct HomeProfileHero: View {
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth:220,alignment:.leading)
-                .accessibilityLabel("Achievement Labs")
+                .accessibilityLabel("Gamerscore Labs")
             HStack(spacing:14) {
                 GameArt(url:m.account?.gamerpic ?? "",size:64,reloadKey:m.profileArtVersion).clipShape(Circle())
                 VStack(alignment:.leading,spacing:5) {
-                    Text(m.account == nil ? "Achievement Labs" : "Welcome back").font(.subheadline).foregroundStyle(.secondary)
+                    Text(m.account == nil ? "Gamerscore Labs" : "Welcome back").font(.subheadline).foregroundStyle(.secondary)
                     Text(m.account?.gamertag ?? "Your Xbox homepage").font(.title3.bold()).textSelection(.enabled)
                     if let account = m.account {
                         Text((account.gamerscore?.isEmpty == false ? account.gamerscore! : "—") + " G").font(.title2.bold()).foregroundStyle(Color(hex:"86D7AC")).monospacedDigit()

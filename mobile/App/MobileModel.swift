@@ -790,7 +790,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 }
                 self.error = "Title spoofing stopped: \(error.localizedDescription)" + guidance
                 if self.stopOnPresenceFailure { self.pauseQueue() }
-                if self.notifyPresenceFailure { await self.notify("Title spoofing stopped", body: "Open Achievement Labs to review the heartbeat error.") }
+                if self.notifyPresenceFailure { await self.notify("Title spoofing stopped", body: "Open Gamerscore Labs to review the heartbeat error.") }
             }
         }
     }
@@ -862,7 +862,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             let seconds = max(0,Int(Date().timeIntervalSince(start)))
             spoofText = String(format:"Spoof %02d:%02d",seconds/60,seconds%60)
         } else { spoofText = "Spoof stopped" }
-        continuedQueue.update(title:presenceRunning && !running ? "Title spoofing active" : "Achievement Labs",subtitle:spoofText+" · "+queueText)
+        continuedQueue.update(title:presenceRunning && !running ? "Title spoofing active" : "Gamerscore Labs",subtitle:spoofText+" · "+queueText)
         let current = nextQueueItem
         let expiry = SessionTiming.spoofExpiry(lastHeartbeat:lastHeartbeat,started:presenceStarted)
         let stale = SessionTiming.staleDate(now:Date(),spoofExpiry:presenceRunning ? expiry : nil,nextAction:nextAction,queueRunning:running)
@@ -932,7 +932,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         continuedQueue.finish(success:granted)
         let identifiers = Bundle.main.object(forInfoDictionaryKey:"BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
         let modes = Bundle.main.object(forInfoDictionaryKey:"UIBackgroundModes") as? [String] ?? []
-        let result: [String:Any] = ["available":continuedQueue.available,"granted":granted,"finishedInactive":!continuedQueue.active,"manifestValid":identifiers.contains("org.achievementlabs.mobile.beta.queue.*") && modes.contains("processing")]
+        let result: [String:Any] = ["available":continuedQueue.available,"granted":granted,"finishedInactive":!continuedQueue.active,"manifestValid":identifiers.contains("org.gamerscorelabs.app.beta.queue.*") && modes.contains("processing")]
         if let url = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask).first?.appendingPathComponent("Background-self-test.json") {
             try? JSONSerialization.data(withJSONObject:result).write(to:url,options:.atomic)
         }
@@ -987,7 +987,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     func diagnosticsReport() -> String {
         let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown"
         let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "Unknown"
-        var lines = ["Achievement Labs Mobile diagnostics",
+        var lines = ["Gamerscore Labs diagnostics",
                      "App: \(version) (\(build)) · \(Bundle.main.bundleIdentifier ?? "Unknown")",
                      "iOS: \(UIDevice.current.systemVersion)"]
         if let account {
@@ -1105,7 +1105,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             if let latest, MobileRelease.newer(latest.version,than:current) {
                 availableUpdate = latest; updateStatus = "iOS \(latest.version) is available. Sign and install its IPA through Signulous."
                 if notifyMobileUpdates, UserDefaults.standard.string(forKey:"lastNotifiedMobileVersion") != latest.version {
-                    await notify("Achievement Labs update",body:"iOS \(latest.version) is available. Open Settings to download it.")
+                    await notify("Gamerscore Labs update",body:"iOS \(latest.version) is available. Open Settings to download it.")
                     UserDefaults.standard.set(latest.version,forKey:"lastNotifiedMobileVersion")
                 }
             } else { availableUpdate = nil; updateStatus = latest == nil ? "No published iOS release found yet. Windows releases are ignored." : "iOS \(current) is up to date." }

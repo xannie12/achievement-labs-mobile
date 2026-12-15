@@ -19,7 +19,7 @@ private final class UpdateRepositoryProtocol: URLProtocol {
         XCTAssertEqual(request.httpMethod,"GET"); XCTAssertNil(request.httpBody)
         XCTAssertNil(request.value(forHTTPHeaderField:"Authorization")); XCTAssertNil(request.value(forHTTPHeaderField:"tickets"))
         let data: Data
-        if request.url?.absoluteString == "https://api.github.com/repos/Achievement-Labs/achievement-labs-mobile/releases?per_page=100" { data = Data("[]".utf8) }
+        if request.url?.absoluteString == "https://api.github.com/repos/xannie12/achievement-labs-mobile/releases?per_page=100" { data = Data("[]".utf8) }
         else {
             XCTAssertEqual(request.url?.absoluteString,"https://achievement-labs.github.io/achievement-labs-catalog/mobile/v2/index.json")
             data = Data("{}".utf8)
