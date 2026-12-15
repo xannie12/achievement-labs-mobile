@@ -97,7 +97,7 @@ struct LibraryView: View {
                     }
                 }
             }
-            .labsPage().listSectionSpacing(10).navigationTitle("Library").navigationBarTitleDisplayMode(.inline)
+            .labsPage().listSectionSpacing(4).navigationTitle("Library").navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Game.self) { AchievementView(game: $0) }
             .searchable(text: $search, prompt: "Game name or Title ID")
             .refreshable { await m.refreshGames() }
