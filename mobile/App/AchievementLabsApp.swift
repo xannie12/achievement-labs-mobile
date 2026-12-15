@@ -516,15 +516,14 @@ struct DiagnosticsSettings: View {
                 UIPasteboard.general.string = m.diagnosticsReport()
                 copied = true
             }
-            Text(m.diagnosticsReport()).font(.caption.monospaced()).textSelection(.enabled)
+            Text(m.diagnosticsReport()).font(.caption.monospaced()).lineSpacing(4).textSelection(.enabled)
         }
         Section("Secure connections") {
             Text("Xbox event collector: Windows · Microsoft root validated")
             Button("Test secure connections") { Task { await m.checkSecureConnections() } }.disabled(m.running || m.presenceRunning || m.checkingConnections)
             Text("Connection checks send no account credentials or achievement events. Certificate validation stays enabled. Xbox event templates use the Windows collector. Its Microsoft root is validated only for that exact host.").font(.caption2).foregroundStyle(.secondary)
             if !m.transportDiagnostics.isEmpty {
-                Text(m.transportDiagnostics).font(.caption.monospaced()).textSelection(.enabled)
-                Button("Copy connection diagnostics") { UIPasteboard.general.string = m.transportDiagnostics }
+                Text("Connection results are included in the full report above.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }

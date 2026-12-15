@@ -21,7 +21,7 @@ struct QueueView: View {
                 ScrollView {
                     VStack(alignment:.leading,spacing:12) {
                         if let game { GameHeader(game:game).labsTile() }
-                        else { VStack(alignment:.leading,spacing:8) { Text("Choose a game").font(.headline); Text("Open a game from Library, or enter a Title ID in Session Settings.").font(.subheadline).foregroundStyle(.secondary); Button("Session Settings") { settings=true } }.labsTile() }
+                        else { VStack(alignment:.leading,spacing:8) { Text("Choose a game").font(.headline); Text("Open a game from Library, or enter a Title ID in Session Settings.").font(.subheadline).foregroundStyle(.secondary) }.labsTile() }
                         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),alignment:.top),count:window.size.width >= 650 && window.size.width > window.size.height ? 2 : 1),alignment:.leading,spacing:12) {
                             presenceTile
                             queueTile

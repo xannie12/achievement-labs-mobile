@@ -999,15 +999,17 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             } else { lines.append("Event token: present, expiry unknown") }
             if let debug = account.gamerpicDebug, !debug.isEmpty { lines.append("Gamerpic: \(debug)") }
         } else { lines.append("Account: signed out") }
+        lines.append("")
         lines.append("Catalog: \(eventSyncStatus)")
         if !sessionStatus.isEmpty { lines.append("Session: \(sessionStatus)") }
         if !eventTokenProbeStatus.isEmpty { lines.append("Event token status: \(eventTokenProbeStatus)") }
+        lines.append("")
         lines.append("Spoofing: \(spoofStatus)")
         if !spoofDiagnostics.isEmpty { lines.append(spoofDiagnostics) }
         if !spoofCleanupStatus.isEmpty { lines.append("Spoof cleanup: \(spoofCleanupStatus)") }
         if !gamerpicStatus.isEmpty { lines.append("Gamerpic status: \(gamerpicStatus)") }
         lines.append("Updates: \(updateStatus)")
-        if !transportDiagnostics.isEmpty { lines.append("Connections:\n\(transportDiagnostics)") }
+        if !transportDiagnostics.isEmpty { lines.append(""); lines.append("Connections:\n\(transportDiagnostics)") }
         return lines.joined(separator:"\n")
     }
     func resolveFoundGame(_ candidate: Game) async throws -> Game {
