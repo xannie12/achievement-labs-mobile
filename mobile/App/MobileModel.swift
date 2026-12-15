@@ -30,7 +30,12 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var rowResults: [String: String] = [:]
     @Published var baseCompleted = Set<String>()
     @Published var selectedTab = 0
-    @Published var error: String?
+    @Published var error: String? {
+        didSet {
+            guard let value = error, let range = value.range(of: " Server said:") else { return }
+            error = String(value[..<range.lowerBound]) + " Details are in Settings, then Diagnostics."
+        }
+    }
     @AppStorage("queueDelay") var queueDelay = 60.0
     @AppStorage("stopOnFailure") var stopOnFailure = true
     @AppStorage("gpdContribute") var gpdContribute = false
@@ -47,23 +52,17 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var referenceInfo = ""
     @Published var eventsSyncing = false
     @Published var eventSyncStatus = "Event catalog not downloaded yet."
-    @Published var updateChecking = false
-    @Published var updateStatus = "No update check yet."
-    @Published var availableUpdate: MobileRelease?
     @Published var pendingPCSignInOnly = false
     @Published var pendingPCEventOnly = false
     @Published var pendingPCAccount: Account?
     private var pendingPCExpiry: Date?
-    @Published var pcSyncStatus = "Import an encrypted transfer exported from the PC app."
+    @Published var pcSyncStatus = "Scan a saved queue code shared from another phone."
     @AppStorage("autoSyncEvents") var autoSyncEvents = true
-    @AppStorage("checkMobileUpdates") var checkMobileUpdates = true
-    @AppStorage("notifyMobileUpdates") var notifyMobileUpdates = true
     @AppStorage("autoRefreshLibrary") var autoRefreshLibrary = true
     private var lifecycleRunning = false
     private var lastLibraryRefresh = Date.distantPast
     private var lastEventsCheck = Date.distantPast
     private var lastEventsAttempt = Date.distantPast
-    private var lastUpdateCheck = Date.distantPast
     @Published var refreshingSignIn = false
     @Published var sessionStatus = ""
     @Published var eventTokenProbeStatus = ""
@@ -286,7 +285,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             if next.xuid == account?.xuid { next.eventToken = account?.eventToken ?? "" }
             try saveAccount(next); sessionStatus = rememberSignIn && next.refreshToken != nil ? "Sign-in remembered with automatic renewal." : "Session saved; browser sign-in may be needed when it expires."; generation = UUID(); games = []; rows = []; selectedGame = nil; baseCompleted = []; rowResults = [:]; queue = []; titleDetails = [:]; playedHours = [:]; referenceInfo = ""; loadQueue(); loadCompletion()
             status = "Connected as \(next.gamertag). Refresh the library."
-            if next.loginProfile == LoginProfile.ios.rawValue, rememberSignIn, next.refreshToken?.isEmpty == false {
+            if next.loginProfile != nil, rememberSignIn, next.refreshToken?.isEmpty == false {
                 // Fetch the event token in the background once, right after
                 // sign-in, so the first event unlock does not have to wait
                 // for it. A saved token that is still current is reused
@@ -301,8 +300,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     }
     private func refreshMobileEventToken(force: Bool = false) async throws -> Account {
         guard let current = account else { throw LabsError.message("Connect your Xbox account first.") }
-        guard foreground, rememberSignIn, current.loginProfile == LoginProfile.ios.rawValue, current.refreshToken?.isEmpty == false else {
-            throw LabsError.message("Sign in with Xbox iOS and Remember sign-in enabled on this device to request an event token.")
+        guard foreground, rememberSignIn, let profile = current.loginProfile.flatMap(LoginProfile.init(rawValue:)), current.refreshToken?.isEmpty == false else {
+            throw LabsError.message("Sign in with a browser profile and Remember sign-in enabled on this device to request an event token.")
         }
         if !force && (!eventTokenNeedsRefresh(current) || Date().timeIntervalSince(lastEventTokenAttempt) < 600) { return current }
         if let renewalTask { return try await renewalTask.value }
@@ -312,7 +311,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         let version = generation
         let task = Task { @MainActor [self] () async throws -> Account in
             defer { renewalTask = nil; refreshingSignIn = false }
-            let next = try await BrowserLogin(profile:.ios).acquireEventToken(current) { rotated in
+            let next = try await BrowserLogin(profile:profile).acquireEventToken(current) { rotated in
                 guard version == self.generation, self.account?.xuid == current.xuid, self.rememberSignIn else { throw CancellationError() }
                 var saved = rotated; saved.eventToken = self.account?.eventToken ?? rotated.eventToken
                 try self.saveAccount(saved)
@@ -772,7 +771,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             } catch is CancellationError { }
             catch {
                 if Task.isCancelled { return }
-                self.rememberTransport(error); self.backgroundHadFailure = true; self.spoofStopReason = "Heartbeat failed: " + error.localizedDescription; self.spoofStatus = self.spoofStopReason
+                self.rememberTransport(error); self.backgroundHadFailure = true; self.spoofStopReason = "Heartbeat failed. Details are in Settings, then Diagnostics."; self.spoofStatus = self.spoofStopReason
                 if let failure = error as? XboxHTTPFailure {
                     self.spoofDiagnostics = "Title spoofing · " + Date().formatted(date:.numeric,time:.standard) + "\nTitle ID: " + title + "\nSign-in profile: " + (self.account?.loginProfile ?? "Manual / previous beta") + "\nPresence request: " + "Account authorization" + "\n" + failure.diagnostic
                     if failure.status == 403 {
@@ -784,13 +783,9 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                         catch { self.spoofDiagnostics += "\nIndependent profile check: unavailable." }
                     }
                 }
-                var guidance = ""
-                if let failure = error as? XboxHTTPFailure, failure.status == 403, self.account?.loginProfile != "PC transfer" {
-                    guidance = "\nFor title spoofing, scan the PC app’s full sign-in QR. An event-token-only QR does not supply spoofing authorization."
-                }
-                self.error = "Title spoofing stopped: \(error.localizedDescription)" + guidance
+                self.error = "Title spoofing stopped. Details are in Settings, then Diagnostics."
                 if self.stopOnPresenceFailure { self.pauseQueue() }
-                if self.notifyPresenceFailure { await self.notify("Title spoofing stopped", body: "Open Achievement Labs to review the heartbeat error.") }
+                if self.notifyPresenceFailure { await self.notify("Title spoofing stopped", body: "Open Gamerscore Labs to review the heartbeat error.") }
             }
         }
     }
@@ -857,12 +852,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     func updateSessionCard() {
         let accepted = queue.filter { QueuePolicy.terminal($0.status) }.count
         let queueText = running ? "Queue \(accepted)/\(queue.count) processed" : (queue.isEmpty ? "No queue running" : "Queue ready")
-        let spoofText: String
-        if let start = presenceStarted, presenceRunning {
-            let seconds = max(0,Int(Date().timeIntervalSince(start)))
-            spoofText = String(format:"Spoof %02d:%02d",seconds/60,seconds%60)
-        } else { spoofText = "Spoof stopped" }
-        continuedQueue.update(title:presenceRunning && !running ? "Title spoofing active" : "Achievement Labs",subtitle:spoofText+" · "+queueText)
+        continuedQueue.update(title:"Gamerscore Labs",subtitle:queueText)
         let current = nextQueueItem
         let expiry = SessionTiming.spoofExpiry(lastHeartbeat:lastHeartbeat,started:presenceStarted)
         let stale = SessionTiming.staleDate(now:Date(),spoofExpiry:presenceRunning ? expiry : nil,nextAction:nextAction,queueRunning:running)
@@ -932,7 +922,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         continuedQueue.finish(success:granted)
         let identifiers = Bundle.main.object(forInfoDictionaryKey:"BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
         let modes = Bundle.main.object(forInfoDictionaryKey:"UIBackgroundModes") as? [String] ?? []
-        let result: [String:Any] = ["available":continuedQueue.available,"granted":granted,"finishedInactive":!continuedQueue.active,"manifestValid":identifiers.contains("org.achievementlabs.mobile.queue.*") && modes.contains("processing")]
+        let result: [String:Any] = ["available":continuedQueue.available,"granted":granted,"finishedInactive":!continuedQueue.active,"manifestValid":identifiers.contains("org.gamerscorelabs.app.beta.queue.*") && modes.contains("processing")]
         if let url = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask).first?.appendingPathComponent("Background-self-test.json") {
             try? JSONSerialization.data(withJSONObject:result).write(to:url,options:.atomic)
         }
@@ -967,6 +957,49 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         if let game = gameForTitle(id), !game.image.isEmpty { titleDetails[id] = game; return }
         do { let game = try await readWithAccount { try await api.game(id,account:$0) }; guard !Task.isCancelled, version == generation else { return }; titleDetails[id] = withTotal(game) }
         catch { /* Keep typed IDs usable when title lookup is unavailable. */ }
+    }
+    /// Search ranking: ready event data first, then titles with known
+    /// achievement lists, then other modern titles, legacy last.
+    func searchRank(_ game: Game) -> Int {
+        if catalogue?.hasEventData(game.id) == true { return 0 }
+        if catalogue?.hasKnownAchievements(game.id) == true { return 1 }
+        return game.legacy ? 3 : 2
+    }
+    func searchBadge(_ game: Game) -> String? {
+        switch searchRank(game) {
+        case 0: return "Event data ready"
+        case 1: return "Achievements known"
+        case 3: return "Read-only on mobile"
+        default: return nil
+        }
+    }
+    /// Copy-paste support report. Contains no tokens or credentials.
+    func diagnosticsReport() -> String {
+        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown"
+        let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "Unknown"
+        var lines = ["Gamerscore Labs diagnostics",
+                     "App: \(version) (\(build)) · \(Bundle.main.bundleIdentifier ?? "Unknown")",
+                     "iOS: \(UIDevice.current.systemVersion)"]
+        if let account {
+            lines.append("Account: \(account.gamertag)")
+            lines.append("Sign-in profile: \(account.loginProfile ?? "Manual / previous beta")")
+            if account.eventToken.isEmpty { lines.append("Event token: none") }
+            else if let expiry = EventTokenLifetime.expiry(account) {
+                lines.append("Event token: expires \(expiry.formatted(date:.abbreviated,time:.shortened))")
+            } else { lines.append("Event token: present, expiry unknown") }
+            if let debug = account.gamerpicDebug, !debug.isEmpty { lines.append("Gamerpic: \(debug)") }
+        } else { lines.append("Account: signed out") }
+        lines.append("")
+        lines.append("Catalog: \(eventSyncStatus)")
+        if !sessionStatus.isEmpty { lines.append("Session: \(sessionStatus)") }
+        if !eventTokenProbeStatus.isEmpty { lines.append("Event token status: \(eventTokenProbeStatus)") }
+        lines.append("")
+        lines.append("Spoofing: \(spoofStatus)")
+        if !spoofDiagnostics.isEmpty { lines.append(spoofDiagnostics) }
+        if !spoofCleanupStatus.isEmpty { lines.append("Spoof cleanup: \(spoofCleanupStatus)") }
+        if !gamerpicStatus.isEmpty { lines.append("Gamerpic status: \(gamerpicStatus)") }
+        if !transportDiagnostics.isEmpty { lines.append(""); lines.append("Connections:\n\(transportDiagnostics)") }
+        return lines.joined(separator:"\n")
     }
     func resolveFoundGame(_ candidate: Game) async throws -> Game {
         guard account != nil else { throw LabsError.message("Sign in to Xbox to open achievements.") }
@@ -1021,7 +1054,6 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         // With no catalog yet there is no event data at all, so retry every minute regardless of the auto-sync setting.
         let catalogMissing = catalogue?.isEmpty == true
         if (catalogMissing && Date().timeIntervalSince(lastEventsAttempt) > 60) || (!catalogMissing && autoSyncEvents && Date().timeIntervalSince(lastEventsCheck) > 3600) { await syncEvents() }
-        if checkMobileUpdates, Date().timeIntervalSince(lastUpdateCheck) > 86400 { await checkForMobileUpdates() }
     }
     func syncEvents() async {
         guard !eventsSyncing, !running else { return }; eventsSyncing = true; defer { eventsSyncing = false }
@@ -1051,21 +1083,6 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             let added = try catalogue.merge(feed,cache:directory.appendingPathComponent("synced-events.json"))
             eventSyncStatus = "Imported \(added) new titles from event pack (Testing). Existing mappings retained."
         } catch { eventSyncStatus = "Could not import event pack: " + error.localizedDescription + " Existing data retained. Choose a pack containing templates and mappings." }
-    }
-    func checkForMobileUpdates() async {
-        guard !updateChecking else { return }; updateChecking = true; defer { updateChecking = false }
-        updateStatus = "Checking published iOS releases…"
-        do {
-            let latest = try await PublicSync().release(); lastUpdateCheck = Date()
-            let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.6.0"
-            if let latest, MobileRelease.newer(latest.version,than:current) {
-                availableUpdate = latest; updateStatus = "iOS \(latest.version) is available. Sign and install its IPA through Signulous."
-                if notifyMobileUpdates, UserDefaults.standard.string(forKey:"lastNotifiedMobileVersion") != latest.version {
-                    await notify("Achievement Labs update",body:"iOS \(latest.version) is available. Open Settings to download it.")
-                    UserDefaults.standard.set(latest.version,forKey:"lastNotifiedMobileVersion")
-                }
-            } else { availableUpdate = nil; updateStatus = latest == nil ? "No published iOS release found yet. Windows releases are ignored." : "iOS \(current) is up to date." }
-        } catch { updateStatus = error.localizedDescription }
     }
     func preparePCTransfer(_ data: Data, key: String) async {
         guard !busy, !running, !presenceRunning else { return }; busy = true; defer { busy = false }
@@ -1116,7 +1133,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         queue = [QueueItem(game:second,achievement:row,delay:120)]
         referenceInfo = "Reference profile · 1 queued · 2 skipped"; status = "Timing queue loaded. Review delays, then start when ready."
         spoofStatus = "No heartbeat sent."; playedHours[second.id] = 12.5
-        selectedTab = (page == "queue" || page == "session-settings") ? 1 : page == "spoof" ? 1 : page == "xbox360" ? 5 : page.hasPrefix("settings") ? 3 : page == "home" ? 4 : 0
+        selectedTab = (page == "queue" || page == "session-settings") ? 1 : page == "spoof" ? 1 : page.hasPrefix("settings") ? 3 : page == "home" ? 4 : 0
     }
     #endif
     private struct CompletionCache: Codable { var mythic: Set<String>; var checked: Set<String>; var totals: [String:Int]; var unlocked: [String:Int] = [:]; var names: [String:String] = [:]; var platforms: [String:[String]] = [:]; var art: [String:String] = [:] }

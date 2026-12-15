@@ -30,7 +30,7 @@ struct IdentityLookupView: View {
                         working = false
                     }
                 }.disabled(single.isEmpty || working || m.account == nil)
-            }.listRowBackground(LabsGlassSurface())
+            }
             Section("Bulk gamertags") {
                 TextField("One gamertag per line (max 25)", text: $bulk, axis: .vertical).lineLimit(4...10).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Look up all") {
@@ -42,7 +42,7 @@ struct IdentityLookupView: View {
                     }
                 }.disabled(bulk.isEmpty || working || m.account == nil)
                 Text("Tags that don't resolve are left out of the results.").font(.caption2).foregroundStyle(.secondary)
-            }.listRowBackground(LabsGlassSurface())
+            }
             if !results.isEmpty {
                 Section("Results") {
                     ForEach(results) { result in
@@ -51,9 +51,9 @@ struct IdentityLookupView: View {
                             Text("XUID \(result.xuid)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         }
                     }
-                }.listRowBackground(LabsGlassSurface())
+                }
             }
-            if m.account == nil { Section { Text("Sign in first — lookups use your Xbox authorization.").font(.caption).foregroundStyle(.secondary) }.listRowBackground(LabsGlassSurface()) }
+            if m.account == nil { Section { Text("Sign in first — lookups use your Xbox authorization.").font(.caption).foregroundStyle(.secondary) } }
         }.navigationTitle("XUID ↔ Gamertag").navigationBarTitleDisplayMode(.inline).labsPage()
     }
 }
@@ -76,7 +76,7 @@ struct StoreConverterView: View {
                         working = false
                     }
                 }.disabled(productID.isEmpty || working)
-            }.listRowBackground(LabsGlassSurface())
+            }
             Section("Title ID → Product ID") {
                 TextField("Xbox Title ID (decimal)", text: $titleID).keyboardType(.numberPad).autocorrectionDisabled()
                 Button("Convert back") {
@@ -87,8 +87,8 @@ struct StoreConverterView: View {
                         working = false
                     }
                 }.disabled(titleID.isEmpty || working)
-            }.listRowBackground(LabsGlassSurface())
-            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) }.listRowBackground(LabsGlassSurface()) }
+            }
+            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
             if !results.isEmpty {
                 Section("Matches") {
                     ForEach(results) { match in
@@ -98,9 +98,9 @@ struct StoreConverterView: View {
                             Text("Title ID \(match.titleID)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         }
                     }
-                }.listRowBackground(LabsGlassSurface())
+                }
             }
-            Section { Text("Reads Microsoft's public Store catalog — no sign-in needed and nothing is sent to Xbox Live.").font(.caption2).foregroundStyle(.secondary) }.listRowBackground(LabsGlassSurface())
+            Section { Text("Reads Microsoft's public Store catalog — no sign-in needed and nothing is sent to Xbox Live.").font(.caption2).foregroundStyle(.secondary) }
         }.navigationTitle("Store ID Converter").navigationBarTitleDisplayMode(.inline).labsPage()
     }
 }
@@ -117,6 +117,10 @@ struct LFGView: View {
     @State private var mine: [LFGPost] = []
     @State private var status = ""
     @State private var working = false
+    @State private var searchQuery = ""
+    @State private var searchResults: [Game] = []
+    @State private var searching = false
+    @State private var showUnsupported = false
     private var effectiveSCID: String {
         let manual = manualSCID.trimmingCharacters(in: .whitespacesAndNewlines)
         return manual.isEmpty ? (selected?.serviceConfigID ?? "") : manual
@@ -127,8 +131,64 @@ struct LFGView: View {
         guard !q.isEmpty else { return Array(all.prefix(12)) }
         return Array(all.filter { $0.name.localizedCaseInsensitiveContains(q) }.prefix(12))
     }
+    private var rankedResults: [Game] {
+        searchResults.sorted { (m.searchRank($0), $0.name) < (m.searchRank($1), $1.name) }
+    }
+    private var visibleResults: [Game] {
+        if showUnsupported { return rankedResults }
+        let supported = rankedResults.filter { m.searchRank($0) < 2 }
+        return supported.isEmpty ? rankedResults : supported
+    }
+    private func selectSearched(_ game: Game) {
+        working = true
+        Task {
+            if let scid = await m.runTool({ account, api in try await TitleListExtractor(service: api).serviceConfigID(titleID: game.id, account: account) }) {
+                selected = TitleListEntry(titleID: game.id, name: game.name, productID: "", serviceConfigID: scid)
+                status = ""
+            } else {
+                status = "No SCID found for \(game.name). Pick another edition, or enter a SCID manually below. Details are in Settings, then Diagnostics."
+            }
+            working = false
+        }
+    }
+    private func runSearch() async {
+        searching = true; showUnsupported = false; searchResults = []
+        defer { searching = false }
+        do {
+            let response = try await PublicSync().searchTitleResults(searchQuery)
+            searchResults = response.games
+            status = searchResults.isEmpty ? "No games found. Try another name or enter a Title ID." : ""
+        } catch {
+            status = "Search unavailable. Try again, or enter a Title ID. Details are in Settings, then Diagnostics."
+        }
+    }
     var body: some View {
         Form {
+            Section("Search any game") {
+                TextField("Game name or Title ID", text: $searchQuery).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+                    .onSubmit { if !searching { Task { await runSearch() } } }
+                Button("Search all games") { Task { await runSearch() } }
+                    .disabled(searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || searching || working)
+                if searching { ProgressView() }
+                ForEach(visibleResults) { game in
+                    Button { selectSearched(game) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(game.name).foregroundStyle(.primary)
+                                Text("Title ID \(game.id) · \(game.platforms.isEmpty ? "Platform unavailable" : game.platforms.joined(separator: " / "))").font(.caption).foregroundStyle(.secondary)
+                                if let badge = m.searchBadge(game) { Text(badge).font(.caption2).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            if selected?.titleID == game.id { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+                        }
+                    }.disabled(working || searching || m.account == nil)
+                }
+                if rankedResults.count > visibleResults.count {
+                    Button(showUnsupported ? "Hide unsupported results" : "Show \(rankedResults.count - visibleResults.count) unsupported results") { showUnsupported.toggle() }
+                        .font(.caption)
+                }
+                Text("Pick any game, even one not in your library. Its SCID fills in automatically.").font(.caption2).foregroundStyle(.secondary)
+            }
             Section("Game") {
                 if !gamesLoaded {
                     Button("Load my games") {
@@ -177,9 +237,9 @@ struct LFGView: View {
                 }
                 DisclosureGroup("Enter a SCID manually") {
                     TextField("Game SCID (UUID)", text: $manualSCID).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Text("Only needed for a game that is not in your title history. When filled in, it overrides the picker.").font(.caption2).foregroundStyle(.secondary)
+                    Text("Optional override. Search or the picker fills this in automatically.").font(.caption2).foregroundStyle(.secondary)
                 }
-            }.listRowBackground(LabsGlassSurface())
+            }
             Section("Find posts") {
                 Button("Search LFG posts") {
                     working = true
@@ -189,7 +249,7 @@ struct LFGView: View {
                         working = false
                     }
                 }.disabled(effectiveSCID.isEmpty || working || m.account == nil)
-            }.listRowBackground(LabsGlassSurface())
+            }
             if !posts.isEmpty {
                 Section("Posts (\(posts.count))") {
                     ForEach(posts) { post in
@@ -198,7 +258,7 @@ struct LFGView: View {
                             Text("Session \(post.sessionName)").font(.caption2).foregroundStyle(.secondary)
                         }
                     }
-                }.listRowBackground(LabsGlassSurface())
+                }
             }
             Section("Create a post") {
                 TextField("What are you looking to play?", text: $postText, axis: .vertical).lineLimit(2...5)
@@ -211,7 +271,7 @@ struct LFGView: View {
                     }
                 }.disabled(effectiveSCID.isEmpty || postText.isEmpty || working || m.account == nil)
                 Text("Xbox limits search-handle writes to about 20 per 5 minutes — posting and deleting both count.").font(.caption2).foregroundStyle(.secondary)
-            }.listRowBackground(LabsGlassSurface())
+            }
             if !mine.isEmpty {
                 Section("Your posts this session") {
                     ForEach(mine) { post in
@@ -222,17 +282,19 @@ struct LFGView: View {
                                 working = true
                                 Task {
                                     let target = post
-                                    _ = await m.runTool { account, api in try await LFGService(service: api).deleteOwn(target, account: account); return true }
-                                    mine.removeAll { $0.sessionName == target.sessionName }
+                                    if await m.runTool({ account, api in try await LFGService(service: api).deleteOwn(target, account: account); return true }) != nil {
+                                        mine.removeAll { $0.sessionName == target.sessionName }
+                                        status = "Post deleted."
+                                    }
                                     working = false
                                 }
                             }.disabled(working || m.account == nil)
                         }
                     }
-                }.listRowBackground(LabsGlassSurface())
+                }
             }
-            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) }.listRowBackground(LabsGlassSurface()) }
-            if m.account == nil { Section { Text("Sign in first — LFG uses your Xbox authorization.").font(.caption).foregroundStyle(.secondary) }.listRowBackground(LabsGlassSurface()) }
+            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
+            if m.account == nil { Section { Text("Sign in first — LFG uses your Xbox authorization.").font(.caption).foregroundStyle(.secondary) } }
         }.navigationTitle("Looking for Group").navigationBarTitleDisplayMode(.inline).labsPage()
     }
 }
@@ -247,7 +309,7 @@ struct SocialCleanupView: View {
         Form {
             Section {
                 Text("Three separate lists, three separate actions. Each one is permanent and cannot be undone from here — people would have to be added back one by one. Load the counts first, then clear only the list you mean to clear.").font(.caption).foregroundStyle(.secondary)
-            }.listRowBackground(LabsGlassSurface())
+            }
             Section("Your lists") {
                 Button("Load counts") {
                     working = true
@@ -268,9 +330,9 @@ struct SocialCleanupView: View {
                         Button("Clear", role: .destructive) { pending = list }.disabled(working || m.account == nil || (counts[list] ?? 0) == 0)
                     }
                 }
-            }.listRowBackground(LabsGlassSurface())
-            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) }.listRowBackground(LabsGlassSurface()) }
-            if m.account == nil { Section { Text("Sign in first — this acts on your own account only.").font(.caption).foregroundStyle(.secondary) }.listRowBackground(LabsGlassSurface()) }
+            }
+            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
+            if m.account == nil { Section { Text("Sign in first — this acts on your own account only.").font(.caption).foregroundStyle(.secondary) } }
         }.navigationTitle("Delete All Friends").navigationBarTitleDisplayMode(.inline).labsPage()
         .confirmationDialog("Clear this list?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
             Button("Delete all \(pending?.rawValue ?? "")", role: .destructive) {
@@ -316,8 +378,8 @@ struct TitleListExtractorView: View {
                     }
                 }.disabled(who.isEmpty || working || m.account == nil)
                 Text("If this fails with a refusal, that profile's game history isn't visible to you — Xbox enforces their privacy setting on the server, and no tool can read around it.").font(.caption2).foregroundStyle(.secondary)
-            }.listRowBackground(LabsGlassSurface())
-            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) }.listRowBackground(LabsGlassSurface()) }
+            }
+            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
             if !entries.isEmpty {
                 Section("Titles (\(entries.count))") {
                     ForEach(entries) { entry in
@@ -328,7 +390,7 @@ struct TitleListExtractorView: View {
                             if !entry.serviceConfigID.isEmpty { Text("SCID \(entry.serviceConfigID)").font(.caption2).foregroundStyle(.secondary).textSelection(.enabled) }
                         }
                     }
-                }.listRowBackground(LabsGlassSurface())
+                }
             }
         }.navigationTitle("Title ID List").navigationBarTitleDisplayMode(.inline).labsPage()
     }

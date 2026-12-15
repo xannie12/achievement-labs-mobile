@@ -10,7 +10,7 @@ Delay fields are in minutes, including fractional minutes. Existing queues and e
 
 Auto Unlock displays Running/Paused, session elapsed time and a next-unlock countdown. The ongoing notification also uses a native countdown. Checking/submitting is shown when no unlock delay is running.
 
-To add the home-screen widget, open Settings → App → Add Labs sessions widget, or long-press an empty area of the home screen and choose Widgets → Achievement Labs. It shows spoof elapsed time, next game/achievement and an unlock countdown. Pause queue and Stop spoof act on the current session. Open/resume opens the queue for review, without automatically sending an achievement. Widgets do not restart a killed service. Cached widget status can lag; the widget shows its last update time.
+To add the home-screen widget, open Settings → App → Add Labs sessions widget, or long-press an empty area of the home screen and choose Widgets → Gamerscore Labs. It shows spoof elapsed time, next game/achievement and an unlock countdown. Pause queue and Stop spoof act on the current session. Open/resume opens the queue for review, without automatically sending an achievement. Widgets do not restart a killed service. Cached widget status can lag; the widget shows its last update time.
 
 ## iPhone and iPad
 

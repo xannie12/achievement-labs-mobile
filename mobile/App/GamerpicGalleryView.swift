@@ -56,14 +56,22 @@ private struct GamerpicGridView: View {
             }.padding()
         }
         .navigationTitle(title.name)
-        .confirmationDialog("Set as your gamerpic?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
-            Button("Set Gamerpic") {
-                if let pic = pending { Task { await m.setXbox360Gamerpic(titleID: title.title, picID: pic) } }
-                pending = nil
+        .sheet(isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
+            if let pic = pending {
+                VStack(spacing: 20) {
+                    GameArt(url: Xbox360Gamerpic.imageURL(titleID: title.title, picID: pic), size: 160)
+                    Text("Set as your gamerpic?").font(.title3.weight(.semibold))
+                    Text("\(title.name) — this becomes your profile picture on every Xbox surface. Undo it any time by choosing a picture in the Xbox app.")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("Set Gamerpic") {
+                        Task { await m.setXbox360Gamerpic(titleID: title.title, picID: pic) }
+                        pending = nil
+                    }.buttonStyle(.borderedProminent).controlSize(.large)
+                    Button("Cancel", role: .cancel) { pending = nil }
+                }
+                .padding(24)
+                .presentationDetents([.medium])
             }
-            Button("Cancel", role: .cancel) { pending = nil }
-        } message: {
-            Text("\(title.name) — this becomes your profile picture on every Xbox surface. Undo it any time by choosing a picture in the Xbox app.")
         }
     }
 }

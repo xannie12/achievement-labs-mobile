@@ -3,13 +3,12 @@ import UniformTypeIdentifiers
 import LabsMobileCore
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case account = "Account", gamerpic = "Gamerpic", tools = "Tools", sync = "Sync", library = "Library", app = "App", appearance = "Appearance"
+    case account = "Account", sync = "Sync", library = "Library", tools = "Tools", app = "App", appearance = "Appearance", diagnostics = "Diagnostics"
     var id: String { rawValue }
     static var previewDefault: SettingsCategory {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         if args.contains("--ui-preview=settings-sync") { return .sync }
-        if args.contains("--ui-preview=settings-gamerpic") { return .gamerpic }
         if args.contains("--ui-preview=settings-library") { return .library }
         if args.contains("--ui-preview=settings-appearance") { return .appearance }
         if args.contains("--ui-preview=settings-app") { return .app }
@@ -28,35 +27,29 @@ struct SyncSettings: View {
             if category == .app {
             Section("Launch") {
                 Picker("Open app to",selection:$m.launchPage) {
-                    Text("Home / sign-in").tag(4); Text("Library").tag(0); Text("Game Session").tag(1); Text("Xbox 360").tag(5); Text("Settings").tag(3)
+                    Text("Home / sign-in").tag(4); Text("Library").tag(0); Text("Game Session").tag(1); Text("Gamerpic").tag(5); Text("Settings").tag(3)
                 }
-            }.listRowBackground(LabsGlassSurface())
-            Section("App updates") {
-                Toggle("Check for updates on opening",isOn:$m.checkMobileUpdates)
-                Toggle("Notify about new versions",isOn:$m.notifyMobileUpdates).onChange(of:m.notifyMobileUpdates) { _,enabled in if enabled { Task { await m.requestNotifications() } } }
-                Toggle("Offer to export missing Xbox 360 GPDs for the public catalog",isOn:$m.gpdContribute)
-                Button("Check for updates now") { Task { await m.checkForMobileUpdates() } }.disabled(m.updateChecking)
-                Text(m.updateStatus).font(.caption).foregroundStyle(.secondary)
-                if let update = m.availableUpdate { Link("Open iOS " + update.version + " download",destination:update.page) }
-                Text("Checks run while the app is open. Download the IPA and sign/install through Signulous; this app cannot replace its own installed build.").font(.caption2).foregroundStyle(.secondary)
-            }.listRowBackground(LabsGlassSurface())
+            }
+            Section("Version") {
+                Text("Gamerscore Labs " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown") + " (" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "Unknown") + ")")
+                Text("New versions are posted in the Discord server. Install the new build over this one to update.").font(.caption2).foregroundStyle(.secondary)
+            }
             }
             if category == .library {
-            Section("Library") { Toggle("Refresh on opening and sign-in",isOn:$m.autoRefreshLibrary) }.listRowBackground(LabsGlassSurface())
+            Section("Library") { Toggle("Refresh on opening and sign-in",isOn:$m.autoRefreshLibrary) }
             }
             if category == .sync {
-            Section("PC sync") {
-                Button("Scan QR codes",systemImage:"qrcode.viewfinder") { scanImmediately = true; pcSync = true }.disabled(m.busy || m.running || m.presenceRunning)
-                Button("PC sync / import file",systemImage:"desktopcomputer") { scanImmediately = false; pcSync = true }.disabled(m.busy || m.running || m.presenceRunning)
-                Text("Click the mobile icon on PC. Select full sign-in, sign-in only, or event-token-only QR. Transfers expire after 10 minutes; encrypted file import remains available.").font(.caption2).foregroundStyle(.secondary)
-            }.listRowBackground(LabsGlassSurface())
+            Section("Saved queues") {
+                Button("Scan queue QR",systemImage:"qrcode.viewfinder") { scanImmediately = true; pcSync = true }.disabled(m.busy || m.running || m.presenceRunning)
+                Text("Import a saved queue shared from another phone with a queue QR code. Imported queues stay paused.").font(.caption2).foregroundStyle(.secondary)
+            }
             Section("Event data sync") {
                 Toggle("Sync new event games automatically",isOn:$m.autoSyncEvents)
                 Button("Sync event data now") { Task { await m.syncEvents() } }.disabled(m.eventsSyncing || m.running)
-                Button("Import event pack JSONâ€¦",systemImage:"square.and.arrow.down") { importingEvents = true }.disabled(m.eventsSyncing || m.running)
+                Button("Import event pack JSON…",systemImage:"square.and.arrow.down") { importingEvents = true }.disabled(m.eventsSyncing || m.running)
                 Text(m.eventSyncStatus).font(.caption).foregroundStyle(.secondary)
                 Text("The public catalog checks for new titles hourly. For offline import, load each EventPack JSON part separately. New titles are marked Testing; existing mappings and edition fixes are retained.").font(.caption2).foregroundStyle(.secondary)
-            }.listRowBackground(LabsGlassSurface())
+            }
             }
         }.sheet(isPresented:$pcSync) { PCSyncView(startScanning:scanImmediately) }
         .fileImporter(isPresented:$importingEvents,allowedContentTypes:[.json],allowsMultipleSelection:false) { result in
@@ -83,37 +76,21 @@ struct PCSyncView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("QR sync") {
-                    Button("Scan QR codes",systemImage:"qrcode.viewfinder") { scanning = true }.disabled(m.busy)
-                    Text("Scan sign-in, event-token or saved queue codes from your own device. The scanner recognises the type automatically. Keep the looping codes in view.").font(.caption).foregroundStyle(.secondary)
-                }.listRowBackground(LabsGlassSurface())
-                Section("Encrypted file fallback") {
-                    Button(file == nil ? "Choose .labslink file" : "Choose another file") { importing = true }
-                    SecureField("Pairing key from PC",text:$key).textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Verify PC account") {
-                        guard let data = file else { return }; let value = key; file = nil; key = ""; pendingQueue = nil
-                        Task { await m.preparePCTransfer(data,key:value) }
-                    }.disabled(file == nil || key.isEmpty || m.busy)
-                    Text(m.pcSyncStatus).font(.caption).foregroundStyle(.secondary)
-                }.listRowBackground(LabsGlassSurface())
+                Section("Queue QR") {
+                    Button("Scan queue QR",systemImage:"qrcode.viewfinder") { scanning = true }.disabled(m.busy)
+                    Text("Scan a saved queue code shared from another phone. Keep the looping codes in view.").font(.caption).foregroundStyle(.secondary)
+                }
+                Text(m.pcSyncStatus).font(.caption).foregroundStyle(.secondary)
                 if let data = pendingQueue {
                     Section("Saved game queues detected") {
                         Text(queueSummary).font(.headline)
                         Text("Matching saved queues will be replaced after Xbox verifies achievements. Nothing starts automatically.").font(.caption)
                         Button("Import saved queues") { pendingQueue = nil; m.error = nil; Task { await m.importQueueTransfer(data); m.pcSyncStatus = m.error ?? m.status } }.disabled(m.busy || m.running || m.presenceRunning)
                         Button("Cancel import",role:.cancel) { pendingQueue = nil }
-                    }.listRowBackground(LabsGlassSurface())
-                }
-                if let imported = m.pendingPCAccount {
-                    Section("Verified account") {
-                        Text(imported.gamertag).font(.headline)
-                        if !m.pendingPCEventOnly { Button("Connect this PC account") { m.usePCTransfer(eventOnly:false) } }
-                        if !m.pendingPCSignInOnly, m.account?.xuid == imported.xuid, !imported.eventToken.isEmpty { Button("Import event token only") { m.usePCTransfer(eventOnly:true) } }
-                        Text(m.pendingPCEventOnly ? "This QR contains only the event token. Your existing mobile sign-in and renewal stay in place." : "Connecting imports current authorization. Sign-in-only codes preserve an existing event token for the same account; full codes also import the event token. Microsoft renewal credentials remain on PC. Event-only import preserves your remembered mobile sign-in.").font(.caption2).foregroundStyle(.secondary)
-                    }.listRowBackground(LabsGlassSurface())
+                    }
                 }
             }.disabled(m.running || m.presenceRunning)
-            .navigationTitle("QR & PC sync").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Queue QR").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { m.pendingPCAccount = nil; key = ""; file = nil; dismiss() }.disabled(m.busy) } }
             .sheet(isPresented:$scanning) { PCQRScanner { data,key in
                 scanning = false; pendingQueue = nil; m.pendingPCAccount = nil
@@ -124,16 +101,8 @@ struct PCSyncView: View {
                         let transfer = try JSONDecoder().decode(QueueTransfer.self,from:data); try transfer.validate(owner:owner)
                         pendingQueue = data; queueSummary = "\(transfer.games.count) games Â· \(transfer.games.reduce(0) { $0+$1.items.count }) achievements"; m.pcSyncStatus = "Saved game queue QR detected. Review before importing."
                     } catch { m.pcSyncStatus = error.localizedDescription }
-                } else { Task { await m.preparePCTransfer(data,key:key) } }
+                } else { m.pcSyncStatus = "That code is not a saved queue code." }
             } }
-            .fileImporter(isPresented:$importing,allowedContentTypes:[.item],allowsMultipleSelection:false) { result in
-                do {
-                    guard let url = try result.get().first else { return }
-                    let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    guard try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0 <= 128*1024 else { throw LabsError.message("Transfer file is too large.") }
-                    file = try Data(contentsOf:url); m.pcSyncStatus = "File selected. Enter its separate pairing key."
-                } catch { m.pcSyncStatus = error.localizedDescription }
-            }
         }.task {
             if startScanning && !startedScan {
                 startedScan = true

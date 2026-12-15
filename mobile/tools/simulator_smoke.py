@@ -19,7 +19,7 @@ runtime, model=available[0]
 types=json.loads(run('xcrun','simctl','list','devicetypes','--json'))['devicetypes']
 device_type=next(t['identifier'] for t in types if t['name'] == model['name'])
 # A fresh device avoids repeatedly booting a broken pre-created runner snapshot.
-device=run('xcrun','simctl','create','Achievement Labs CI',device_type,runtime).strip()
+device=run('xcrun','simctl','create','Gamerscore Labs CI',device_type,runtime).strip()
 print('Chosen fresh simulator: '+model['name']+' · '+runtime,flush=True)
 import atexit
 def cleanup():

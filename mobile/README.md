@@ -1,14 +1,16 @@
-# Achievement Labs — standalone iOS beta
+# Gamerscore Labs, standalone iOS beta
 
 > Experimental mobile event-token test: see [test instructions](../docs/mobile-event-token-test.md). Public fork .15 remains unchanged. Successful token issuance and acceptance by the event collector are separate checks.
+
+Gamerscore Labs is a fork of the open-source Achievement Labs mobile app. Event data comes from the signed Achievement Labs catalog feed.
 
 Native SwiftUI app for iPhone and iPad, iOS/iPadOS 17 or later. No PC companion or running desktop app is required. This is a separate early mobile beta, not a replacement for the Windows release.
 
 ## Current test build — iOS 0.12.10 (28)
 
-App update checks/downloads use [Achievement-Labs/achievement-labs](https://github.com/Achievement-Labs/achievement-labs-mobile/releases).
+App update checks/downloads use [xannie12/achievement-labs-mobile](https://github.com/xannie12/achievement-labs-mobile/releases).
 
-Game Session combines spoofing and Auto Unlock with separate explicit Start actions. Library shortcuts select both controls for the chosen game while preventing active-session retargeting. Old spoof routes and launch preferences resolve to Game Session. Xbox 360 is a separate tab with native exported-profile import, library browsing, artwork when cached, filtering/sorting, green unlocked rows, descriptions, selected achievement/timestamp editing, automatic verified backups, rehash/resign and signed document export. The original export is read-only; console/USB copying remains separate. No exported profile or account token is sent to the editor's WebView network. See [mobile Xbox 360 details](../docs/mobile-xbox360.md).
+Game Session combines spoofing and Auto Unlock with separate explicit Start actions. Library shortcuts select both controls for the chosen game while preventing active-session retargeting. Old spoof routes and launch preferences resolve to Game Session.
 
 Before generating the Xcode project, run both `python3 mobile/tools/prepare_catalogue.py` and `python3 mobile/tools/prepare_360.py`. The latter prepares shared offline assets and the user-authorized CON identity from the checksum-pinned public Windows fork build without executing it. Generated binary inputs remain ignored by Git. CI tests synthetic profiles through the real WKWebView/native import/save/export bridge. Console acceptance and server synchronization require device validation.
 
@@ -41,7 +43,7 @@ This beta has no Steam/Epic/Ubisoft clients, Xbox 360/GFWL write/profile tools, 
 
 ## Build and sign
 
-The **iOS standalone beta** GitHub workflow prepares resources, runs synthetic tests plus every enabled generated recipe, builds arm64 iPhone/iPad and simulator apps, verifies simulator launch plus synthetic Keychain save/read/delete and creates `AchievementLabs-iOS-0.12.2-UNSIGNED.ipa`. Simulator-only ad-hoc entitlements are used to exercise Keychain APIs; they are never included in the unsigned device app. Device signing must supply the normal application identity and Keychain entitlements.
+The **iOS standalone beta** GitHub workflow prepares resources, runs synthetic tests plus every enabled generated recipe, builds arm64 iPhone/iPad and simulator apps, verifies simulator launch plus synthetic Keychain save/read/delete and creates `GamerscoreLabs-iOS-0.12.2-UNSIGNED.ipa`. Simulator-only ad-hoc entitlements are used to exercise Keychain APIs; they are never included in the unsigned device app. Device signing must supply the normal application identity and Keychain entitlements.
 
 **The unsigned IPA cannot be installed directly.** It needs signing/provisioning appropriate for your device or distribution method. No Apple account, certificate or provisioning profile is bundled. Never commit private signing credentials. No App Store/TestFlight release is claimed.
 

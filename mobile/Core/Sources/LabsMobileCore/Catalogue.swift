@@ -39,6 +39,16 @@ public final class Catalogue {
         try? loadIndex()
     }
     public var isEmpty: Bool { entries.isEmpty }
+    /// True when the signed catalog has ready event data for this title.
+    public func hasEventData(_ title: String) -> Bool {
+        if signed[title] != nil || synced[title] != nil { return true }
+        guard let status = index[title] else { return false }
+        return status.reason == nil
+    }
+    /// True when the bundled packs know this title's achievement list.
+    public func hasKnownAchievements(_ title: String) -> Bool {
+        packs.contains { $0.titleId == title }
+    }
     public var readyTitles: Int { entries.values.filter { $0.reason == nil }.count }
     /// The cached index is verified again on every start, so a modified file is never trusted.
     public func loadIndex() throws {

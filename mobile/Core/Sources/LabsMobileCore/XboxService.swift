@@ -40,7 +40,7 @@ public struct XboxService {
         guard (200...299).contains(http.statusCode) else {
             let detail: String
             if endpoint == "presence-heartbeat.xboxlive.com", http.statusCode == 403 {
-                detail = "Xbox refused title spoofing (403). A working library login does not guarantee heartbeat access. See Spoofing diagnostics for the server code and independent login check."
+                detail = "Xbox refused title spoofing (403). Details are in Settings, then Diagnostics."
             } else if http.statusCode == 401 {
                 detail = event ? "The collector rejected authorization (401). Check the event token and account authorization." : "Xbox account authorization expired or was rejected (401). Sign in again."
             } else if http.statusCode == 403 {
