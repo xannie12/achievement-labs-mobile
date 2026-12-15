@@ -85,12 +85,12 @@ struct LibraryView: View {
                 Section {
                     ProfileTile()
                     Picker("Sort", selection: $sort) { ForEach(["Last played", "A–Z", "Z–A"], id: \.self) { Text($0) } }.pickerStyle(.segmented)
-                }.listRowBackground(LabsGlassSurface())
+                }
                 ForEach(visible) { game in
                     Section {
                         NavigationLink(value:game) { LibraryGameRow(game:game) }
                             .listRowInsets(EdgeInsets(top:8,leading:14,bottom:8,trailing:14))
-                            .listRowBackground(LabsGlassSurface(highlight:m.highlightCompleted && game.complete))
+                            .listRowBackground(m.highlightCompleted && game.complete ? Color(hex:"86D7AC").opacity(0.12) : Color(.secondarySystemGroupedBackground))
                             .swipeActions(edge:.trailing) {
                                 Button("Game Session") { m.openGameSession(game) }.tint(.green)
                             }
@@ -145,7 +145,7 @@ struct AchievementView: View {
                     Button("Open Game Session") { if !selected.isEmpty { m.enqueue(m.rows.filter { selected.contains($0.id) }, game:game) }; m.openGameSession(game) }
                     Spacer()
                 }.buttonStyle(.bordered).font(.caption)
-            }.listRowBackground(LabsGlassSurface())
+            }
             Section {
                 Picker("Show", selection: $filter) { ForEach(["All","Locked","Unlocked"],id: \.self) { Text($0) } }.pickerStyle(.segmented)
                 Picker("Sort", selection: $sort) { Text("Name").tag("Name"); Text("ID").tag("ID") }
@@ -155,7 +155,7 @@ struct AchievementView: View {
                 }.font(.caption)
                 Button("Unlock \(selected.count) selected together") { Task { await m.unlockTogether(m.rows.filter { selected.contains($0.id) },game:game) } }.font(.body.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,4).buttonStyle(.borderedProminent).tint(Color(hex:"2E7D52")).disabled(selected.isEmpty || m.running || m.busy)
                 Button("Add \(selected.count) to queue") { m.enqueue(m.rows.filter { selected.contains($0.id) }, game: game) }.frame(maxWidth:.infinity).padding(.vertical,4).buttonStyle(.bordered).disabled(selected.isEmpty || m.running)
-            }.listRowBackground(LabsGlassSurface())
+            }
             ForEach(groupNames, id: \.self) { group in
                 Section {
                     DisclosureGroup(isExpanded: Binding(get: { expanded[group] ?? true }, set: { expanded[group] = $0 })) {
@@ -173,7 +173,7 @@ struct AchievementView: View {
                             }.padding(.vertical,10)
                         }
                     } label: { Text(group).foregroundStyle(Color(hex:"86D7AC")).font(.headline) }
-                }.listRowBackground(LabsGlassSurface())
+                }
             }
         }
         .labsPage().listSectionSpacing(4).navigationTitle("Achievements").navigationBarTitleDisplayMode(.inline)
@@ -206,7 +206,7 @@ struct SessionSettingsView: View {
                     Button("Build timing queue",systemImage:"clock.arrow.circlepath") { build() }.disabled(m.running || m.busy || m.account == nil || m.referenceGamertag.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !JSON.numeric(m.queueTitle))
                     if !m.referenceInfo.isEmpty { Text(m.referenceInfo).font(.caption).foregroundStyle(.secondary) }
                     Text("Uses intervals between the reference profile’s visible unlocks. Review the queue before starting; it does not copy past dates.").font(.caption2).foregroundStyle(.secondary)
-                }.listRowBackground(LabsGlassSurface())
+                }
                 Section {
                     DisclosureGroup("Queue options",isExpanded:$options) {
                         Toggle("Stop on failure",isOn:$m.stopOnFailure)
@@ -217,7 +217,7 @@ struct SessionSettingsView: View {
                         Button("Save queue delays") { m.saveQueue() }.disabled(m.running)
                         Text(m.continueQueueInBackground ? "Background continuation is experimental. iOS can pause it; long delays may expire. Refresh Xbox to verify progress." : "Queues pause when you leave the app. Refresh achievements to verify accepted requests.").font(.caption2).foregroundStyle(.secondary)
                     }
-                }.listRowBackground(LabsGlassSurface()).font(.subheadline)
+                }.font(.subheadline)
                 Section {
                     DisclosureGroup("Saved game queues (\(m.queueBook.sorted.count))",isExpanded:$savedExpanded) {
                     HStack {
@@ -240,7 +240,7 @@ struct SessionSettingsView: View {
                     }
                     Text("To sync: Export queue sync file → copy the JSON file to your other device → Import queue sync file there while signed into the same account. This is a manual transfer; loading requires Start.").font(.caption2).foregroundStyle(.secondary)
                     }
-                }.listRowBackground(LabsGlassSurface())
+                }
             }.scrollDismissesKeyboard(.interactively).listSectionSpacing(4).navigationTitle("Session Settings").navigationBarTitleDisplayMode(.inline).labsPage()
             .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } } }
             .confirmationDialog("Delete saved queue?",isPresented:Binding(get:{ deletingSaved != nil },set:{ if !$0 { deletingSaved = nil } }),titleVisibility:.visible) {
@@ -328,19 +328,19 @@ struct PresenceSections: View {
                     if m.extendedAudio.active { Text(m.extendedAudio.status).font(.caption).foregroundStyle(Color(hex:"86D7AC")) }
                     if m.continueSpoofInBackground || m.continueQueueInBackground { Text(m.extendedAudio.active ? m.extendedAudio.status : m.continuedQueue.status).font(.caption2).foregroundStyle(.secondary) }
                     }.activeSessionHighlight(m.presenceRunning)
-                }.listRowBackground(LabsGlassSurface())
+                }
                 if !m.spoofDiagnostics.isEmpty {
                     Section("Spoofing diagnostics") {
                         Text(m.spoofDiagnostics).font(.caption.monospaced()).textSelection(.enabled)
                         Button("Copy diagnostics",systemImage:"doc.on.doc") { UIPasteboard.general.string = m.spoofDiagnostics }
                         Text("Includes status, profile choice and server codes. Authorization and event tokens are excluded.").font(.caption2).foregroundStyle(.secondary)
-                    }.listRowBackground(LabsGlassSurface())
+                    }
                 }
                 Section {
                     Toggle("Notify if spoofing stops",isOn:$m.notifyPresenceFailure)
                     Button("Refresh Xbox playtime") { Task { await m.readPlaytime(m.presenceTitle) } }.disabled(m.account == nil || !JSON.numeric(m.presenceTitle))
                     Text("Background spoofing can use a finite session when enabled in Settings → App. For system-task mode, wait for a grant before leaving; for extended mode, wait for “Extended audio active”. iOS or audio interruptions can stop it. Xbox-recorded playtime can update later.").font(.caption2).foregroundStyle(.secondary)
-                }.listRowBackground(LabsGlassSurface()).font(.subheadline)
+                }.font(.subheadline)
         }
             .task(id:m.presenceTitle) { do { try await Task.sleep(nanoseconds:400_000_000); try Task.checkCancellation(); await m.lookupTitle(m.presenceTitle); await m.readPlaytime(m.presenceTitle) } catch {} }
     }
@@ -437,7 +437,7 @@ struct SettingsView: View {
                     Text("Use the full Xbox authorization starting XBL3.0 x=…;… . The account is checked with Xbox before saving. Manual authorization is an advanced alternative to browser sign-in. The event token below is separate from account authorization.").font(.caption).foregroundStyle(.secondary)
                     }
                     if m.account != nil { Button("Disconnect",role: .destructive) { Task { await m.disconnect() } }.disabled(m.busy) }
-                }.listRowBackground(LabsGlassSurface())
+                }
                 Section("Event token") {
                     Button("Refresh event token now") { Task { await m.testMobileEventToken() } }.disabled(m.account == nil || m.busy || m.refreshingSignIn || m.running || m.presenceRunning)
                     Text(m.eventTokenProbeStatus.isEmpty ? "After Xbox iOS browser sign-in with Remember sign-in enabled, the app requests an event token automatically on opening and before event actions. This button requests a fresh one now. PC transfer remains optional; an existing token is kept if issuance fails." : m.eventTokenProbeStatus).font(.caption).foregroundStyle(.secondary)
@@ -450,12 +450,12 @@ struct SettingsView: View {
                     Button("Remove event token",role: .destructive) { m.removeEventToken(); eventToken = "" }.disabled(m.account == nil || m.running || m.busy)
                     }
                     Text("Stored in the iOS Keychain for this device. Changing accounts clears the previous account's event token from the active session. Retrieval from other apps is not available.").font(.caption).foregroundStyle(.secondary)
-                }.listRowBackground(LabsGlassSurface())
+                }
     }
     @ViewBuilder private var gamerpicSettings: some View {
                 Section("Current picture") {
                     HStack(spacing: 12) { GameArt(url: m.account?.gamerpic ?? "", size: 64, reloadKey: m.profileArtVersion).clipShape(Circle()); VStack(alignment: .leading, spacing: 2) { Text(m.account?.gamertag ?? "Not signed in").font(.headline); Text("Shown on every Xbox surface.").font(.caption).foregroundStyle(.secondary) } }
-                }.listRowBackground(LabsGlassSurface())
+                }
                 Section("Xbox 360 gamerpic") {
                     NavigationLink("Browse 360 gamerpics") { GamerpicGalleryView() }
                     TextField("Paste an xboxgamer.pics picture link",text: $gamerpicURL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -464,17 +464,17 @@ struct SettingsView: View {
                     }
                     Button("Set as my gamerpic") { Task { await m.setXbox360Gamerpic(gamerpicURL) } }.disabled(m.account == nil || gamerpicURL.isEmpty || m.busy || m.running || m.presenceRunning)
                     if !m.gamerpicStatus.isEmpty { Text(m.gamerpicStatus).font(.caption).foregroundStyle(.secondary) }
-                }.listRowBackground(LabsGlassSurface())
+                }
     }
     @ViewBuilder private var librarySettings: some View {
-                Section("Appearance") { Toggle("Show Mythic for base completion", isOn: $m.showMythic); Toggle("Highlight 100% completed games", isOn: $m.highlightCompleted) }.listRowBackground(LabsGlassSurface())
+                Section("Appearance") { Toggle("Show Mythic for base completion", isOn: $m.showMythic); Toggle("Highlight 100% completed games", isOn: $m.highlightCompleted) }
                 Section("Completion indicators") {
                     Text("Mythic is the same local base-completion marker as desktop. The profile count includes verified base completions and titles with every achievement unlocked; it can increase after scanning.").font(.caption).foregroundStyle(.secondary)
                     Text("Checked \(m.checkedCompletion.count) of \(m.games.count) titles").font(.caption)
                     Button("Scan unchecked titles, one at a time") { Task { await m.scanCompletion() } }.disabled(m.account == nil || m.busy || m.running || m.games.isEmpty)
                     if m.scanningCompletion { Button("Stop after current title",role:.destructive) { m.scanningCompletion = false } }
                     Text(m.status).font(.caption2).foregroundStyle(.secondary)
-                }.listRowBackground(LabsGlassSurface())
+                }
     }
     @ViewBuilder private var appSettings: some View {
                 Section("Background sessions · experimental") {
@@ -491,14 +491,14 @@ struct SettingsView: View {
                     Text(m.extendedAudio.active ? m.extendedAudio.status : m.continuedQueue.status).font(.caption)
                     Text("System-task mode requires iOS 26 and a grant before leaving. Extended audio works only during your finite spoofing session. iOS can still stop either mode. Accepted actions need Xbox verification. Either session can start first; extended mode is shared once spoofing begins.").font(.caption2).foregroundStyle(.secondary)
                     Text("When background mode is enabled, remembered sign-in and queue files remain accessible after the first device unlock. They stay protected on this device.").font(.caption2).foregroundStyle(.secondary)
-                }.listRowBackground(LabsGlassSurface())
-                Section("Notifications") { Button("Allow notifications") { Task { await m.requestNotifications() } } }.listRowBackground(LabsGlassSurface())
+                }
+                Section("Notifications") { Button("Allow notifications") { Task { await m.requestNotifications() } } }
                 Section("Mobile beta") {
                     Text("Standalone iPhone and iPad app · " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown")).font(.headline)
                     Text("Bundled event data: fork v1.0.8-fork.1. Event actions use only deterministic recipes that passed mobile checks. Unsupported edition routing remains disabled. Live Xbox behaviour needs device testing. New event games sync from the public upstream feed; Windows-specific tools are not included.").font(.caption).foregroundStyle(.secondary)
                     Text("App identifier: " + (Bundle.main.bundleIdentifier ?? "Unknown")).font(.caption2).textSelection(.enabled)
                     Link("Project on GitHub",destination: URL(string:"https://github.com/Achievement-Labs/achievement-labs-mobile")!)
-                }.listRowBackground(LabsGlassSurface())
+                }
     }
 }
 
@@ -515,7 +515,7 @@ struct DiagnosticsSettings: View {
                 copied = true
             }
             Text(m.diagnosticsReport()).font(.caption.monospaced()).textSelection(.enabled)
-        }.listRowBackground(LabsGlassSurface())
+        }
         Section("Secure connections") {
             Text("Xbox event collector: Windows · Microsoft root validated")
             Button("Test secure connections") { Task { await m.checkSecureConnections() } }.disabled(m.running || m.presenceRunning || m.checkingConnections)
@@ -524,6 +524,6 @@ struct DiagnosticsSettings: View {
                 Text(m.transportDiagnostics).font(.caption.monospaced()).textSelection(.enabled)
                 Button("Copy connection diagnostics") { UIPasteboard.general.string = m.transportDiagnostics }
             }
-        }.listRowBackground(LabsGlassSurface())
+        }
     }
 }

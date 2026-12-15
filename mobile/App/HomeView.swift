@@ -25,7 +25,7 @@ struct HomeView: View {
                             shortcut("Game Session",icon:"gamecontroller",tab:1)
                             shortcut("Xbox 360",icon:"externaldrive",tab:5)
                         }.buttonStyle(.borderless)
-                    }.listRowBackground(LabsGlassSurface())
+                    }
                     if m.games.contains(where: { !$0.lastPlayed.isEmpty }) {
                         Section {
                             Text("Recently played").font(.headline)
@@ -36,7 +36,7 @@ struct HomeView: View {
                             Section {
                                 NavigationLink { AchievementView(game:game) } label: { LibraryGameRow(game:game) }
                                     .listRowInsets(EdgeInsets(top:8,leading:14,bottom:8,trailing:14))
-                                    .listRowBackground(LabsGlassSurface())
+                                    
                             }
                         }
                     }
@@ -48,14 +48,14 @@ struct HomeView: View {
                     } } label: { Label("Sign in with Microsoft",systemImage:"person.crop.circle.badge.checkmark").font(.body.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,6) }.buttonStyle(.borderedProminent).tint(Color(hex:"2E7D52")).disabled(m.busy || m.running || m.presenceRunning)
                     Button { sync = true } label: { Label("Sync from PC",systemImage:"qrcode.viewfinder").font(.body).frame(maxWidth:.infinity).padding(.vertical,6) }.buttonStyle(.bordered).disabled(m.busy || m.running || m.presenceRunning)
                     Text("Scan the codes from the mobile icon in the PC app, or use normal Microsoft sign-in.").font(.caption).foregroundStyle(.secondary)
-                }.listRowBackground(LabsGlassSurface())
+                }
                 if safariPending {
                     Section("Finish Safari sign-in") {
                         SecureField("Paste the final Microsoft redirect URL",text:$redirect).textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled()
                         Button("Complete sign-in") { let value = redirect; redirect = ""; Task { await m.finishBrowserLogin(value); if m.account != nil { safariPending = false } } }.disabled(redirect.isEmpty || m.busy)
-                    }.listRowBackground(LabsGlassSurface())
+                    }
                 }
-                Section { Button("Settings and launch page",systemImage:"gear") { m.selectedTab = 3 } }.listRowBackground(LabsGlassSurface())
+                Section { Button("Settings and launch page",systemImage:"gear") { m.selectedTab = 3 } }
             }.listSectionSpacing(4).labsPage().navigationTitle("Home").navigationBarTitleDisplayMode(.inline)
             .refreshable { await m.refreshGames() }
             .toolbar { Button { Task { await m.refreshGames() } } label: { Image(systemName:"arrow.clockwise") }.disabled(m.account == nil || m.busy).accessibilityLabel("Refresh profile and library") }

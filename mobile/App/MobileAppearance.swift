@@ -160,7 +160,7 @@ struct AppearanceSettings:View {
             LabeledContent("Background blur",value:"\(Int(a.artBlur)) px")
             Slider(value:$a.artBlur,in:0...40).accessibilityLabel("Background blur")
             Text("Automatically prefers Microsoft Store poster art in tall windows and hero art in wide windows, including iPad Split View. Uses the closest available image when needed. Turn Fit off to fill the window.").font(.caption).foregroundStyle(.secondary)
-        }.listRowBackground(LabsGlassSurface())
+        }
         Section("Liquid glass") {
             Toggle("Enable liquid glass",isOn:$a.glass)
             Toggle("Pure dark OLED mode",isOn:$a.oled)
@@ -170,7 +170,7 @@ struct AppearanceSettings:View {
             Slider(value:$a.transparency,in:0...0.6).disabled(!a.glass || a.oled).accessibilityLabel("Glass transparency")
             LabeledContent("Blur strength",value:"\(Int(a.blur*100))%")
             Slider(value:$a.blur,in:0...1).disabled(!a.glass || a.oled).accessibilityLabel("Glass blur strength")
-        }.listRowBackground(LabsGlassSurface())
+        }
         }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.image]) { result in
             do { try a.importBackground(result.get()) } catch { m.error=error.localizedDescription }

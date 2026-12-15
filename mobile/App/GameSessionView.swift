@@ -102,7 +102,7 @@ struct SessionTitleSettings:View {
             Toggle("Notify if spoofing stops",isOn:$m.notifyPresenceFailure)
             Button("Refresh Xbox playtime") { Task { await m.readPlaytime(m.presenceTitle) } }.disabled(m.account == nil || !JSON.numeric(m.presenceTitle))
             if !m.spoofDiagnostics.isEmpty { DisclosureGroup("Diagnostics") { Text(m.spoofDiagnostics).font(.caption.monospaced()).textSelection(.enabled);Button("Copy diagnostics") { UIPasteboard.general.string=m.spoofDiagnostics } } }
-        }.listRowBackground(LabsGlassSurface())
-        Section("Queue tools") { Button("Remove completed items") { Task { await m.removeCompleted() } }.disabled(m.running || m.busy) }.listRowBackground(LabsGlassSurface())
+        }
+        Section("Queue tools") { Button("Remove completed items") { Task { await m.removeCompleted() } }.disabled(m.running || m.busy) }
     }
 }
