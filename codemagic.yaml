@@ -84,3 +84,32 @@ workflows:
       - mobile/artifacts/AppIcon.png
       - mobile/layout-previews/**
       - mobile/artifacts/iPhone-*.png
+  android-standalone:
+    name: Android standalone
+    instance_type: linux_x2
+    max_build_duration: 60
+    environment:
+      java: 17
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: beta-dev
+          include: true
+          source: true
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Stage catalogue and icon
+        script: |
+          python3 mobile/tools/prepare_catalogue.py
+          python3 mobile/tools/prepare_360.py
+          mkdir -p android/app/src/main/assets/catalogue android/app/src/main/res/drawable
+          cp mobile/Catalogue/*.json android/app/src/main/assets/catalogue/
+          cp assets/achievement-labs-icon.png android/app/src/main/res/drawable/app_icon.png
+      - name: Build APK
+        script: |
+          cd android && gradle testDebugUnitTest assembleDebug --no-daemon
+    artifacts:
+      - android/app/build/outputs/apk/debug/*.apk
