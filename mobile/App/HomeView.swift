@@ -66,24 +66,24 @@ struct HomeProfileHero: View {
     @EnvironmentObject var m: MobileModel
     private let columns = [GridItem(.flexible()),GridItem(.flexible())]
     var body: some View {
-        VStack(alignment:.leading,spacing:20) {
+        VStack(alignment:.leading,spacing:14) {
             Image("BrandWordmark")
                 .resizable()
                 .scaledToFit()
-                .frame(maxWidth:280,alignment:.leading)
+                .frame(maxWidth:220,alignment:.leading)
                 .accessibilityLabel("Achievement Labs")
-            HStack(spacing:16) {
-                GameArt(url:m.account?.gamerpic ?? "",size:80,reloadKey:m.profileArtVersion).clipShape(Circle())
+            HStack(spacing:14) {
+                GameArt(url:m.account?.gamerpic ?? "",size:64,reloadKey:m.profileArtVersion).clipShape(Circle())
                 VStack(alignment:.leading,spacing:5) {
                     Text(m.account == nil ? "Achievement Labs" : "Welcome back").font(.subheadline).foregroundStyle(.secondary)
-                    Text(m.account?.gamertag ?? "Your Xbox homepage").font(.title2.bold()).textSelection(.enabled)
+                    Text(m.account?.gamertag ?? "Your Xbox homepage").font(.title3.bold()).textSelection(.enabled)
                     if let account = m.account {
-                        Text((account.gamerscore?.isEmpty == false ? account.gamerscore! : "—") + " G").font(.title.bold()).foregroundStyle(Color(hex:"86D7AC")).monospacedDigit()
+                        Text((account.gamerscore?.isEmpty == false ? account.gamerscore! : "—") + " G").font(.title2.bold()).foregroundStyle(Color(hex:"86D7AC")).monospacedDigit()
                     }
                 }
             }
             if m.account != nil {
-                LazyVGrid(columns:columns,alignment:.leading,spacing:12) {
+                LazyVGrid(columns:columns,alignment:.leading,spacing:10) {
                     metric("Games",value:m.games.count.formatted(),icon:"books.vertical")
                     metric("Achievements",value:m.libraryAchievements.formatted(),icon:"trophy")
                     metric("Mythic · known",value:m.mythicCount.formatted(),icon:"star.circle")
@@ -91,12 +91,12 @@ struct HomeProfileHero: View {
                 }
                 Text("Library totals · Mythic count reflects known completions").font(.caption2).foregroundStyle(.secondary)
             } else { Text("Sign in with Microsoft or scan your PC’s private sync codes to get started.").font(.subheadline).foregroundStyle(.secondary) }
-        }.padding(.vertical,12)
+        }.padding(.vertical,8)
     }
     private func metric(_ title:String,value:String,icon:String) -> some View {
-        VStack(alignment:.leading,spacing:8) {
+        VStack(alignment:.leading,spacing:6) {
             Label(title,systemImage:icon).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title.bold()).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
-        }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(Color(hex:"86D7AC").opacity(0.07),in:RoundedRectangle(cornerRadius:14))
+            Text(value).font(.title2.bold()).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(12).background(Color(hex:"86D7AC").opacity(0.07),in:RoundedRectangle(cornerRadius:14))
     }
 }
