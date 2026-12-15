@@ -86,7 +86,7 @@ workflows:
       - mobile/artifacts/iPhone-*.png
   android-standalone:
     name: Android standalone
-    instance_type: linux_x2
+    instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
       java: 17
