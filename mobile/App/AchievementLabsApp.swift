@@ -84,12 +84,12 @@ struct LibraryView: View {
             List {
                 Section {
                     ProfileTile()
-                    Picker("Sort", selection: $sort) { ForEach(["Last played", "A–Z", "Z–A"], id: \.self) { Text($0) } }.font(.subheadline)
+                    Picker("Sort", selection: $sort) { ForEach(["Last played", "A–Z", "Z–A"], id: \.self) { Text($0) } }.pickerStyle(.segmented)
                 }.listRowBackground(LabsGlassSurface())
                 Section {
                     ForEach(visible) { game in
                         NavigationLink(value:game) { LibraryGameRow(game:game) }
-                            .listRowInsets(EdgeInsets(top:7,leading:14,bottom:7,trailing:14))
+                            .listRowInsets(EdgeInsets(top:8,leading:14,bottom:8,trailing:14))
                             .listRowBackground(LabsGlassSurface(highlight:m.highlightCompleted && game.complete))
                             .swipeActions(edge:.trailing) {
                                 Button("Game Session") { m.openGameSession(game) }.tint(.green)

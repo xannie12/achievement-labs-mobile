@@ -71,10 +71,10 @@ struct LibraryGameRow: View {
     let game: Game
     @EnvironmentObject var m: MobileModel
     var body: some View {
-        HStack(spacing:10) {
-            GameArt(url:game.image)
+        HStack(spacing:12) {
+            GameArt(url:game.image,size:52)
             VStack(alignment:.leading,spacing:4) {
-                Text(game.name).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(game.name).font(.body.weight(.semibold)).lineLimit(2)
                 Text(game.platforms.joined(separator:" / ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing:5) {
                     Text("\(game.unlocked)/\(game.total > 0 ? String(game.total) : "?")").font(.caption)
@@ -89,25 +89,28 @@ struct LibraryGameRow: View {
 struct ProfileTile: View {
     @EnvironmentObject var m: MobileModel
     var body: some View {
-        VStack(alignment:.leading,spacing:10) {
-            HStack(spacing:10) {
-                GameArt(url:m.account?.gamerpic ?? "",size:42).clipShape(Circle())
-                VStack(alignment:.leading,spacing:3) {
-                    Text(m.account?.gamertag ?? "Connect your Xbox account").font(.headline).textSelection(.enabled)
+        VStack(alignment:.leading,spacing:14) {
+            HStack(spacing:12) {
+                GameArt(url:m.account?.gamerpic ?? "",size:56).clipShape(Circle())
+                VStack(alignment:.leading,spacing:4) {
+                    Text(m.account?.gamertag ?? "Connect your Xbox account").font(.title3.weight(.semibold)).textSelection(.enabled)
                     Text(m.account.map { ($0.gamerscore?.isEmpty == false ? $0.gamerscore! : "—") + " G" } ?? "Open Settings to sign in").font(.subheadline).foregroundStyle(Color(hex:"86D7AC"))
                 }
+                Spacer(minLength:0)
             }
             if m.account != nil {
-                HStack {
+                HStack(spacing:0) {
                     stat("Games",value:m.games.count.formatted())
+                    Divider().frame(height:32)
                     stat("Achievements",value:m.libraryAchievements.formatted())
+                    Divider().frame(height:32)
                     stat("Mythic · known",value:m.mythicCount.formatted())
                 }
             }
-        }.padding(.vertical,3)
+        }.padding(.vertical,8).frame(maxWidth:.infinity,alignment:.leading)
     }
     private func stat(_ label: String, value: String) -> some View {
-        VStack(alignment:.leading,spacing:2) { Text(value).font(.subheadline.weight(.semibold)).monospacedDigit(); Text(label).font(.caption2).foregroundStyle(.secondary) }.frame(maxWidth:.infinity,alignment:.leading)
+        VStack(spacing:2) { Text(value).font(.headline).monospacedDigit(); Text(label).font(.caption2).foregroundStyle(.secondary) }.frame(maxWidth:.infinity)
     }
 }
 struct SpoofSummary: View {
