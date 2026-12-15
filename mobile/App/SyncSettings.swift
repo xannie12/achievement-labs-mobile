@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 import LabsMobileCore
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case account = "Account", gamerpic = "Gamerpic", sync = "Sync", library = "Library", app = "App", appearance = "Appearance", diagnostics = "Diagnostics"
+    case account = "Account", gamerpic = "Gamerpic", sync = "Sync", library = "Library", tools = "Tools", app = "App", appearance = "Appearance", diagnostics = "Diagnostics"
     var id: String { rawValue }
     static var previewDefault: SettingsCategory {
         #if DEBUG

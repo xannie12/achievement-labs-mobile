@@ -371,6 +371,7 @@ struct SettingsView: View {
                     if category == .gamerpic { gamerpicSettings }
                     SyncSettings(category:category)
                     if category == .library { librarySettings }
+                    if category == .tools { toolsSettings }
                     if category == .app { appSettings }
                     if category == .appearance { AppearanceSettings() }
                     if category == .diagnostics { DiagnosticsSettings() }
@@ -506,6 +507,18 @@ struct SettingsView: View {
 
 /// One place for every diagnostic the app produces, so users can copy a
 /// single report into the support server instead of hunting through pages.
+extension SettingsView {
+    @ViewBuilder var toolsSettings: some View {
+        Section("Xbox tools") {
+            NavigationLink { LFGView() } label: { Label("Looking for Group",systemImage:"person.3") }
+            NavigationLink { IdentityLookupView() } label: { Label("XUID / Gamertag lookup",systemImage:"person.text.rectangle") }
+            NavigationLink { StoreConverterView() } label: { Label("Store ID converter",systemImage:"arrow.left.arrow.right") }
+            NavigationLink { SocialCleanupView() } label: { Label("Delete all friends",systemImage:"person.2.slash") }
+            NavigationLink { TitleListExtractorView() } label: { Label("Title ID list",systemImage:"list.number") }
+        }
+    }
+}
+
 struct DiagnosticsSettings: View {
     @EnvironmentObject var m: MobileModel
     @State private var copied = false
