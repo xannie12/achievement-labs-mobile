@@ -47,23 +47,17 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var referenceInfo = ""
     @Published var eventsSyncing = false
     @Published var eventSyncStatus = "Event catalog not downloaded yet."
-    @Published var updateChecking = false
-    @Published var updateStatus = "No update check yet."
-    @Published var availableUpdate: MobileRelease?
     @Published var pendingPCSignInOnly = false
     @Published var pendingPCEventOnly = false
     @Published var pendingPCAccount: Account?
     private var pendingPCExpiry: Date?
     @Published var pcSyncStatus = "Import an encrypted transfer exported from the PC app."
     @AppStorage("autoSyncEvents") var autoSyncEvents = true
-    @AppStorage("checkMobileUpdates") var checkMobileUpdates = true
-    @AppStorage("notifyMobileUpdates") var notifyMobileUpdates = true
     @AppStorage("autoRefreshLibrary") var autoRefreshLibrary = true
     private var lifecycleRunning = false
     private var lastLibraryRefresh = Date.distantPast
     private var lastEventsCheck = Date.distantPast
     private var lastEventsAttempt = Date.distantPast
-    private var lastUpdateCheck = Date.distantPast
     @Published var refreshingSignIn = false
     @Published var sessionStatus = ""
     @Published var eventTokenProbeStatus = ""
@@ -1008,7 +1002,6 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         if !spoofDiagnostics.isEmpty { lines.append(spoofDiagnostics) }
         if !spoofCleanupStatus.isEmpty { lines.append("Spoof cleanup: \(spoofCleanupStatus)") }
         if !gamerpicStatus.isEmpty { lines.append("Gamerpic status: \(gamerpicStatus)") }
-        lines.append("Updates: \(updateStatus)")
         if !transportDiagnostics.isEmpty { lines.append(""); lines.append("Connections:\n\(transportDiagnostics)") }
         return lines.joined(separator:"\n")
     }
@@ -1065,7 +1058,6 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         // With no catalog yet there is no event data at all, so retry every minute regardless of the auto-sync setting.
         let catalogMissing = catalogue?.isEmpty == true
         if (catalogMissing && Date().timeIntervalSince(lastEventsAttempt) > 60) || (!catalogMissing && autoSyncEvents && Date().timeIntervalSince(lastEventsCheck) > 3600) { await syncEvents() }
-        if checkMobileUpdates, Date().timeIntervalSince(lastUpdateCheck) > 86400 { await checkForMobileUpdates() }
     }
     func syncEvents() async {
         guard !eventsSyncing, !running else { return }; eventsSyncing = true; defer { eventsSyncing = false }
@@ -1095,21 +1087,6 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             let added = try catalogue.merge(feed,cache:directory.appendingPathComponent("synced-events.json"))
             eventSyncStatus = "Imported \(added) new titles from event pack (Testing). Existing mappings retained."
         } catch { eventSyncStatus = "Could not import event pack: " + error.localizedDescription + " Existing data retained. Choose a pack containing templates and mappings." }
-    }
-    func checkForMobileUpdates() async {
-        guard !updateChecking else { return }; updateChecking = true; defer { updateChecking = false }
-        updateStatus = "Checking published iOS releases…"
-        do {
-            let latest = try await PublicSync().release(); lastUpdateCheck = Date()
-            let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.6.0"
-            if let latest, MobileRelease.newer(latest.version,than:current) {
-                availableUpdate = latest; updateStatus = "iOS \(latest.version) is available. Sign and install its IPA through Signulous."
-                if notifyMobileUpdates, UserDefaults.standard.string(forKey:"lastNotifiedMobileVersion") != latest.version {
-                    await notify("Gamerscore Labs update",body:"iOS \(latest.version) is available. Open Settings to download it.")
-                    UserDefaults.standard.set(latest.version,forKey:"lastNotifiedMobileVersion")
-                }
-            } else { availableUpdate = nil; updateStatus = latest == nil ? "No published iOS release found yet. Windows releases are ignored." : "iOS \(current) is up to date." }
-        } catch { updateStatus = error.localizedDescription }
     }
     func preparePCTransfer(_ data: Data, key: String) async {
         guard !busy, !running, !presenceRunning else { return }; busy = true; defer { busy = false }
@@ -1160,7 +1137,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         queue = [QueueItem(game:second,achievement:row,delay:120)]
         referenceInfo = "Reference profile · 1 queued · 2 skipped"; status = "Timing queue loaded. Review delays, then start when ready."
         spoofStatus = "No heartbeat sent."; playedHours[second.id] = 12.5
-        selectedTab = (page == "queue" || page == "session-settings") ? 1 : page == "spoof" ? 1 : page == "xbox360" ? 5 : page.hasPrefix("settings") ? 3 : page == "home" ? 4 : 0
+        selectedTab = (page == "queue" || page == "session-settings") ? 1 : page == "spoof" ? 1 : page.hasPrefix("settings") ? 3 : page == "home" ? 4 : 0
     }
     #endif
     private struct CompletionCache: Codable { var mythic: Set<String>; var checked: Set<String>; var totals: [String:Int]; var unlocked: [String:Int] = [:]; var names: [String:String] = [:]; var platforms: [String:[String]] = [:]; var art: [String:String] = [:] }

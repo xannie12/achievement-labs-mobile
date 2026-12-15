@@ -18,7 +18,7 @@ struct MobileRootView: View {
                 HomeView().tabItem { Label("Home",systemImage:"house") }.tag(4)
                 LibraryView().tabItem { Label("Library", systemImage: "books.vertical") }.tag(0)
                 QueueView().tabItem { Label("Game Session", systemImage: "gamecontroller") }.tag(1)
-                Xbox360View().tabItem { Label("Xbox 360", systemImage: "externaldrive") }.tag(5)
+                GamerpicTabView().tabItem { Label("Gamerpic", systemImage: "person.crop.circle") }.tag(5)
                 SettingsView().tabItem { Label("Settings", systemImage: "gear") }.tag(3)
             }
             .tint(appearance.accentColor).preferredColorScheme(.dark)
@@ -356,7 +356,6 @@ struct SettingsView: View {
     @EnvironmentObject var m: MobileModel
     @State private var authorization = ""
     @State private var eventToken = ""
-    @State private var gamerpicURL = ""
     @State private var reveal = false
     @State private var pcSync = false
     @State private var category: SettingsCategory = SettingsCategory.previewDefault
@@ -368,7 +367,6 @@ struct SettingsView: View {
                 }.pickerStyle(.menu).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal).padding(.vertical,8)
                 Form {
                     if category == .account { accountSettings }
-                    if category == .gamerpic { gamerpicSettings }
                     SyncSettings(category:category)
                     if category == .library { librarySettings }
                     if category == .tools { toolsSettings }
@@ -455,20 +453,6 @@ struct SettingsView: View {
                     Text("Stored in the iOS Keychain for this device. Changing accounts clears the previous account's event token from the active session. Retrieval from other apps is not available.").font(.caption).foregroundStyle(.secondary)
                 }
     }
-    @ViewBuilder private var gamerpicSettings: some View {
-                Section("Current picture") {
-                    HStack(spacing: 12) { GameArt(url: m.account?.gamerpic ?? "", size: 64, reloadKey: m.profileArtVersion).clipShape(Circle()); VStack(alignment: .leading, spacing: 2) { Text(m.account?.gamertag ?? "Not signed in").font(.headline); Text("Shown on every Xbox surface.").font(.caption).foregroundStyle(.secondary) } }
-                }
-                Section("Xbox 360 gamerpic") {
-                    NavigationLink("Browse 360 gamerpics") { GamerpicGalleryView() }
-                    TextField("Paste an xboxgamer.pics picture link",text: $gamerpicURL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    if let preview = URL(string: gamerpicURL.trimmingCharacters(in: .whitespacesAndNewlines)), preview.scheme == "https" {
-                        HStack(spacing: 12) { GameArt(url: preview.absoluteString, size: 64).clipShape(RoundedRectangle(cornerRadius: 8)); Text("This picture becomes your profile picture on every Xbox surface.").font(.caption).foregroundStyle(.secondary) }
-                    }
-                    Button("Set as my gamerpic") { Task { await m.setXbox360Gamerpic(gamerpicURL) } }.disabled(m.account == nil || gamerpicURL.isEmpty || m.busy || m.running || m.presenceRunning)
-                    if !m.gamerpicStatus.isEmpty { Text(m.gamerpicStatus).font(.caption).foregroundStyle(.secondary) }
-                }
-    }
     @ViewBuilder private var librarySettings: some View {
                 Section("Appearance") { Toggle("Show Mythic for base completion", isOn: $m.showMythic); Toggle("Highlight 100% completed games", isOn: $m.highlightCompleted) }
                 Section("Completion indicators") {
@@ -497,7 +481,7 @@ struct SettingsView: View {
                 }
                 Section("Notifications") { Button("Allow notifications") { Task { await m.requestNotifications() } } }
                 Section("Mobile beta") {
-                    Text("Standalone iPhone and iPad app · " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown")).font(.headline)
+                    Text("Gamerscore Labs " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown") + " (" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "Unknown") + ")").font(.headline)
                     Text("Bundled event data: fork v1.0.8-fork.1. Event actions use only deterministic recipes that passed mobile checks. Unsupported edition routing remains disabled. Live Xbox behaviour needs device testing. New event games sync from the public upstream feed; Windows-specific tools are not included.").font(.caption).foregroundStyle(.secondary)
                     Text("App identifier: " + (Bundle.main.bundleIdentifier ?? "Unknown")).font(.caption2).textSelection(.enabled)
                 }
@@ -537,6 +521,31 @@ struct DiagnosticsSettings: View {
             if !m.transportDiagnostics.isEmpty {
                 Text("Connection results are included in the full report above.").font(.caption).foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+
+/// Top-level Gamerpic tab: current picture, 360 gamerpic gallery and setter.
+struct GamerpicTabView: View {
+    @EnvironmentObject var m: MobileModel
+    @State private var gamerpicURL = ""
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Current picture") {
+                    HStack(spacing: 12) { GameArt(url: m.account?.gamerpic ?? "", size: 64, reloadKey: m.profileArtVersion).clipShape(Circle()); VStack(alignment: .leading, spacing: 2) { Text(m.account?.gamertag ?? "Not signed in").font(.headline); Text("Shown on every Xbox surface.").font(.caption).foregroundStyle(.secondary) } }
+                }
+                Section("Xbox 360 gamerpic") {
+                    NavigationLink("Browse 360 gamerpics") { GamerpicGalleryView() }
+                    TextField("Paste an xboxgamer.pics picture link",text: $gamerpicURL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if let preview = URL(string: gamerpicURL.trimmingCharacters(in: .whitespacesAndNewlines)), preview.scheme == "https" {
+                        HStack(spacing: 12) { GameArt(url: preview.absoluteString, size: 64).clipShape(RoundedRectangle(cornerRadius: 8)); Text("This picture becomes your profile picture on every Xbox surface.").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    Button("Set as my gamerpic") { Task { await m.setXbox360Gamerpic(gamerpicURL) } }.disabled(m.account == nil || gamerpicURL.isEmpty || m.busy || m.running || m.presenceRunning)
+                    if !m.gamerpicStatus.isEmpty { Text(m.gamerpicStatus).font(.caption).foregroundStyle(.secondary) }
+                }
+            }.listSectionSpacing(4).navigationTitle("Gamerpic").navigationBarTitleDisplayMode(.inline).labsPage()
         }
     }
 }

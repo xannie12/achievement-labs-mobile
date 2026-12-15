@@ -3,13 +3,12 @@ import UniformTypeIdentifiers
 import LabsMobileCore
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case account = "Account", gamerpic = "Gamerpic", sync = "Sync", library = "Library", tools = "Tools", app = "App", appearance = "Appearance", diagnostics = "Diagnostics"
+    case account = "Account", sync = "Sync", library = "Library", tools = "Tools", app = "App", appearance = "Appearance", diagnostics = "Diagnostics"
     var id: String { rawValue }
     static var previewDefault: SettingsCategory {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         if args.contains("--ui-preview=settings-sync") { return .sync }
-        if args.contains("--ui-preview=settings-gamerpic") { return .gamerpic }
         if args.contains("--ui-preview=settings-library") { return .library }
         if args.contains("--ui-preview=settings-appearance") { return .appearance }
         if args.contains("--ui-preview=settings-app") { return .app }
@@ -28,17 +27,12 @@ struct SyncSettings: View {
             if category == .app {
             Section("Launch") {
                 Picker("Open app to",selection:$m.launchPage) {
-                    Text("Home / sign-in").tag(4); Text("Library").tag(0); Text("Game Session").tag(1); Text("Xbox 360").tag(5); Text("Settings").tag(3)
+                    Text("Home / sign-in").tag(4); Text("Library").tag(0); Text("Game Session").tag(1); Text("Gamerpic").tag(5); Text("Settings").tag(3)
                 }
             }
-            Section("App updates") {
-                Toggle("Check for updates on opening",isOn:$m.checkMobileUpdates)
-                Toggle("Notify about new versions",isOn:$m.notifyMobileUpdates).onChange(of:m.notifyMobileUpdates) { _,enabled in if enabled { Task { await m.requestNotifications() } } }
-                Toggle("Offer to export missing Xbox 360 GPDs for the public catalog",isOn:$m.gpdContribute)
-                Button("Check for updates now") { Task { await m.checkForMobileUpdates() } }.disabled(m.updateChecking)
-                Text(m.updateStatus).font(.caption).foregroundStyle(.secondary)
-                if let update = m.availableUpdate { Link("Open iOS " + update.version + " download",destination:update.page) }
-                Text("Checks run while the app is open. Download the IPA and sign/install through Signulous; this app cannot replace its own installed build.").font(.caption2).foregroundStyle(.secondary)
+            Section("Version") {
+                Text("Gamerscore Labs " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown") + " (" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "Unknown") + ")")
+                Text("New versions are posted in the Discord server. Install the new build over this one to update.").font(.caption2).foregroundStyle(.secondary)
             }
             }
             if category == .library {

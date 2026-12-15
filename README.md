@@ -17,15 +17,14 @@
   <a href="mobile/README.md"><img src="https://img.shields.io/badge/Get_started-iPhone_%26_iPad-83e6ad?style=for-the-badge&amp;labelColor=14232b" alt="Get started with the iPhone and iPad beta"></a>
 </p>
 
-Gamerscore Labs is a fork of the open-source Achievement Labs mobile app, built with permission from its author. Event data comes from the signed Achievement Labs catalog feed. Bring Gamerscore Labs to your phone. Browse games and achievement progress, prepare queues with editable delays, and keep presence controls alongside your Game Session. Both apps also include an offline editor for supported exported Xbox 360 profiles.
+Gamerscore Labs is a fork of the open-source Achievement Labs mobile app, built with permission from its author. Event data comes from the signed Achievement Labs catalog feed. Bring Gamerscore Labs to your phone. Browse games and achievement progress, prepare queues with editable delays, and keep presence controls alongside your Game Session.
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/assets/ios-library.png" alt="iPhone Xbox library with profile summary, search, and game completion" width="260"></td>
-    <td align="center" width="33%"><img src="docs/assets/android-session.png" alt="Android Game Session with title details, spoofing controls, and Auto Unlock queue" width="260"></td>
-    <td align="center" width="33%"><img src="docs/assets/ios-profile-editor.png" alt="iPhone Xbox 360 editor showing a synthetic profile, backup export, and achievement selection" width="260"></td>
+    <td align="center" width="50%"><img src="docs/assets/ios-library.png" alt="iPhone Xbox library with profile summary, search, and game completion" width="260"></td>
+    <td align="center" width="50%"><img src="docs/assets/android-session.png" alt="Android Game Session with title details, spoofing controls, and Auto Unlock queue" width="260"></td>
   </tr>
-  <tr><td><b>Browse your library</b><br>iPhone / iPad</td><td><b>Manage a Game Session</b><br>Android</td><td><b>Edit an exported profile</b><br>iPhone / iPad</td></tr>
+  <tr><td><b>Browse your library</b><br>iPhone / iPad</td><td><b>Manage a Game Session</b><br>Android</td></tr>
 </table>
 
 *Actual simulator/emulator screenshots from offline checks, using synthetic profiles and sample data. These previews do not demonstrate live achievement credit or console synchronization.*
@@ -36,7 +35,7 @@ Gamerscore Labs is a fork of the open-source Achievement Labs mobile app, built 
 | --- | --- |
 | **Xbox library** | Search and sort games, inspect achievement progress, and spot completed titles. |
 | **Game Session** | Manage title presence and Auto Unlock with explicit start/stop controls, saved queues, and editable delays. |
-| **Xbox 360 profiles** | Import a supported exported profile, edit selected achievements and timestamps, keep a backup, and export a signed working copy. Console/USB copying is a separate step. |
+| **360 gamerpic** | Browse the Xbox 360 gamerpic archive and set one as your profile picture. |
 | **Microsoft sign-in** | Connect through the supported sign-in flow described in each platform guide. |
 | **Event data** | Receive supported additions from the official public event feed. Coverage and edition restrictions vary by title. |
 | **Appearance and session controls** | Customize the interface and choose the session options available on your platform. Background execution depends on Android or iOS. |
@@ -50,7 +49,7 @@ Gamerscore Labs is a fork of the open-source Achievement Labs mobile app, built 
 
 **This repository has no published installer releases yet.** Check the platform guides and [build workflows](https://github.com/xannie12/achievement-labs-mobile/actions) for development builds. An unsigned IPA needs your own signing/sideloading setup; an App Store or TestFlight release is not currently offered. Existing installed mobile versions keep their previous update endpoint until a migration release is provided.
 
-Editing achievement data can carry account risk on a live service. Use test accounts and keep profile backups. Request acceptance is separate from verified Xbox progress; console acceptance and synchronization of exported profiles still require device validation. See [Xbox 360 details](docs/mobile-xbox360.md) and each platform guide for current limits.
+Editing achievement data can carry account risk on a live service. Use test accounts. Request acceptance is separate from verified Xbox progress. See each platform guide for current limits.
 
 ## Join the community
 
@@ -62,12 +61,12 @@ Editing achievement data can carry account risk on a live service. Use test acco
 <details>
 <summary><strong>Developer guide, repository layout, and migration</strong></summary>
 
-Android uses Java/WebView; iOS uses Swift/SwiftUI. The shared offline Xbox 360 editor lives in `mobile/Shared360`. Build workflows are included for both platforms.
+Android uses Java/WebView; iOS uses Swift/SwiftUI. Build workflows are included for both platforms.
 
 | Path | Contents |
 | --- | --- |
 | `android/` | Android app and build instructions |
-| `mobile/` | iOS app, shared profile editor, and resource preparation tools |
+| `mobile/` | iOS app and resource preparation tools |
 | `catalog/` | Title data |
 | `assets/` | Shared app icon |
 
