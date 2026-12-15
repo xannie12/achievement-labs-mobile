@@ -2,7 +2,7 @@ package org.achievementlabs.mobile;
 import org.junit.Test;import static org.junit.Assert.*;import org.json.*;import java.nio.file.*;import java.net.URL;import java.util.*;import javax.crypto.*;import javax.crypto.spec.*;
 public class CoreTests {
  @Test public void androidUpdaterIgnoresOtherPlatformsAndUntrustedDownloads()throws Exception{
-  assertEquals("https://github.com/Achievement-Labs/achievement-labs-mobile",Updater.REPOSITORY);
+  assertEquals("https://github.com/xannie12/achievement-labs-mobile",Updater.REPOSITORY);
   assertEquals("https://api.github.com/repos/xannie12/achievement-labs-mobile/releases?per_page=100",Updater.RELEASES_API);
   assertEquals("https://achievement-labs.github.io/achievement-labs-catalog/mobile/v2/index.json",CatalogFeed.INDEX);
   assertTrue(Net.publicData(new URL(CatalogFeed.INDEX)));assertTrue(Net.publicData(new URL(CatalogFeed.SIGNATURE)));
