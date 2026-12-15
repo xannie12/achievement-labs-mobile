@@ -1,0 +1,211 @@
+package org.achievementlabs.mobile;
+import org.json.*;
+import java.util.*;
+// Xbox tools ported from the iOS app (IdentityLookup, StoreConverter, SocialCleanup,
+// TitleListExtractor, LFGService, Xbox360Gamerpic). All requests go through Net, so the
+// same host allowlist and authorization handling apply. No tokens are returned to JS.
+final class Tools {
+ static String auth(JSONObject account){return account.getString("authorization");}
+ static JSONArray profiles(JSONObject root)throws Exception{
+  JSONArray users=root.optJSONArray("profileUsers");
+  if(users==null)throw new Exception("Xbox did not return profile data.");
+  JSONArray out=new JSONArray();
+  for(int i=0;i<users.length();i++){JSONObject p=users.getJSONObject(i);String tag="";
+   JSONArray settings=p.optJSONArray("settings");
+   if(settings!=null)for(int x=0;x<settings.length();x++)if("Gamertag".equals(settings.getJSONObject(x).optString("id")))tag=settings.getJSONObject(x).optString("value");
+   out.put(new JSONObject().put("xuid",Core.numeric(p.getString("id"))).put("gamertag",tag));}
+  return out;
+ }
+ static JSONObject identityLookup(JSONObject account,String query)throws Exception{
+  String value=query.trim();
+  if(value.isEmpty()||value.length()>64)throw new Exception("Enter a gamertag or numeric XUID.");
+  boolean numeric=value.matches("[0-9]+");
+  String url=numeric?"https://profile.xboxlive.com/users/xuid("+value+")/profile/settings?settings=Gamertag"
+   :"https://profile.xboxlive.com/users/gt("+Net.enc(value)+")/profile/settings?settings=Gamertag";
+  JSONArray found=profiles(Net.xbox(url,auth(account),"2","GET",null));
+  if(found.length()==0)throw new Exception(numeric?"XUID not found.":"Gamertag not found.");
+  return new JSONObject().put("results",found);
+ }
+ static JSONArray storeMatches(JSONObject root)throws Exception{
+  JSONArray out=new JSONArray(),products=root.optJSONArray("Products");
+  if(products==null)return out;
+  for(int i=0;i<products.length();i++){JSONObject p=products.getJSONObject(i);
+   String product=p.optString("ProductId");if(product.isEmpty())continue;
+   JSONArray alternates=p.optJSONArray("AlternateIds");String title="";
+   if(alternates!=null)for(int x=0;x<alternates.length();x++){JSONObject a=alternates.getJSONObject(x);
+    if("XboxTitleId".equals(a.optString("IdType")))title=a.optString("Value");}
+   if(title.isEmpty())continue;
+   String name="";JSONArray localized=p.optJSONArray("LocalizedProperties");
+   if(localized!=null&&localized.length()>0)name=localized.getJSONObject(0).optString("ProductTitle");
+   out.put(new JSONObject().put("productId",product).put("titleId",title).put("name",name));}
+  return out;
+ }
+ static JSONObject storeConvert(String query,boolean byProduct)throws Exception{
+  String value=query.trim(),url;
+  if(byProduct){if(!value.matches("[A-Za-z0-9]{6,32}"))throw new Exception("Enter a Store product ID (letters and digits, e.g. 9NBLGGH4V0PH).");
+   url="https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds="+value+"&market=US&languages=en-US,neutral";}
+  else{Core.numeric(value);
+   url="https://displaycatalog.mp.microsoft.com/v7.0/products/lookup?alternateId=XboxTitleId&value="+value+"&market=US&languages=en-US,neutral";}
+  JSONArray found=storeMatches(new JSONObject(Net.read(url,"GET",null,null,null,null,8*1024*1024)));
+  if(found.length()==0)throw new Exception(byProduct?"No Xbox Title ID is published for that product ID.":"No Store product is published for that Title ID.");
+  return new JSONObject().put("results",found);
+ }
+ static List<String> socialMembers(JSONObject account,String list)throws Exception{
+  String url=list.equals("followers")?"https://peoplehub.xboxlive.com/users/me/people/followers"
+   :"https://peoplehub.xboxlive.com/users/me/people/social";
+  JSONArray people=Net.xbox(url,auth(account),"2","GET",null).optJSONArray("people");
+  List<String> out=new ArrayList<>();
+  if(people==null)return out;
+  for(int i=0;i<people.length();i++){JSONObject p=people.getJSONObject(i);
+   String xuid=p.optString("xuid");if(!xuid.matches("[0-9]+"))continue;
+   boolean following=p.optBoolean("isFollowingCaller"),followed=p.optBoolean("isFollowedByCaller");
+   if(list.equals("followers")||(list.equals("friends")&&following&&followed)||(list.equals("following")&&following&&!followed))out.add(xuid);}
+  return out;
+ }
+ static JSONObject socialCount(JSONObject account,String list)throws Exception{
+  if(!list.equals("friends")&&!list.equals("following")&&!list.equals("followers"))throw new Exception("Unknown list.");
+  return new JSONObject().put("list",list).put("count",socialMembers(account,list).size());
+ }
+ static JSONObject socialRemoveAll(JSONObject account,String list)throws Exception{
+  if(!list.equals("friends")&&!list.equals("following")&&!list.equals("followers"))throw new Exception("Unknown list.");
+  List<String> all=socialMembers(account,list);int removed=0;
+  for(int start=0;start<all.size();start+=10){
+   JSONArray chunk=new JSONArray();
+   for(String xuid:all.subList(start,Math.min(start+10,all.size())))chunk.put(xuid);
+   Net.xbox("https://social.xboxlive.com/bulk/users/me/people/friends/v2?method=remove",auth(account),"2","POST",new JSONObject().put("xuids",chunk));
+   removed+=chunk.length();
+   if(start+10<all.size())Thread.sleep(2000);}
+  return new JSONObject().put("list",list).put("removed",removed);
+ }
+ static String scidValue(JSONObject title,JSONObject detail){
+  String direct=title.optString("serviceConfigId");
+  if(direct.isEmpty()&&title.opt("scid") instanceof String)direct=title.optString("scid");
+  if(!direct.isEmpty())return direct;
+  JSONObject scid=title.optJSONObject("scid");
+  if(scid!=null)for(String key:new String[]{"scid","serviceConfigId","serviceConfigID","value","id"}){
+   String nested=scid.optString(key);if(!nested.isEmpty())return nested;}
+  if(detail!=null)for(String key:new String[]{"serviceConfigId","serviceConfigID","scid"}){
+   String from=detail.optString(key);if(!from.isEmpty())return from;}
+  return "";
+ }
+ static JSONObject titleList(JSONObject account,String xuid)throws Exception{
+  String value=xuid.trim().isEmpty()?account.getString("xuid"):Core.numeric(xuid.trim());
+  JSONObject root=Net.xbox("https://titlehub.xboxlive.com/users/xuid("+value+")/titles/titlehistory/decoration/detail,scid",auth(account),"2","GET",null);
+  JSONArray titles=root.optJSONArray("titles");
+  if(titles==null)throw new Exception("Xbox did not return a title list for that profile.");
+  JSONArray out=new JSONArray();
+  for(int i=0;i<titles.length();i++){JSONObject t=titles.getJSONObject(i);
+   String id=t.optString("titleId");if(id.isEmpty())continue;
+   JSONObject detail=t.optJSONObject("detail");
+   String product=t.optString("productId");
+   if(product.isEmpty()&&detail!=null)product=detail.optString("productId");
+   if(product.isEmpty())product=t.optString("pfn");
+   out.put(new JSONObject().put("titleId",id).put("name",t.optString("name"))
+    .put("productId",product).put("scid",scidValue(t,detail)));}
+  return new JSONObject().put("results",out);
+ }
+ static String serviceConfigID(JSONObject account,String titleId)throws Exception{
+  String value=Core.numeric(titleId.trim());
+  JSONObject root=Net.xbox("https://achievements.xboxlive.com/users/xuid("+account.getString("xuid")+")/achievements?titleId="+value+"&maxItems=1",auth(account),"4","GET",null);
+  JSONArray rows=root.optJSONArray("achievements");
+  if(rows!=null)for(int i=0;i<rows.length();i++){String scid=rows.getJSONObject(i).optString("serviceConfigId");
+   if(!scid.isEmpty())return scid;}
+  throw new Exception("Xbox returned no SCID for that game.");
+ }
+ static String validScid(String scid)throws Exception{
+  String value=scid.trim();
+  try{UUID.fromString(value);}catch(Exception e){throw new Exception("Enter a valid SCID (a UUID) for the game.");}
+  return value;
+ }
+ static JSONArray parsePosts(JSONObject root)throws Exception{
+  JSONArray handles=root.optJSONArray("handles");
+  if(handles==null)handles=root.optJSONArray("results");
+  JSONArray out=new JSONArray();
+  if(handles==null)return out;
+  for(int i=0;i<handles.length();i++){JSONObject h=handles.getJSONObject(i);
+   JSONObject ref=h.optJSONObject("sessionRef");if(ref==null)ref=new JSONObject();
+   String scid=ref.optString("scid"),name=ref.optString("name");
+   if(scid.isEmpty()||name.isEmpty())continue;
+   String template=ref.optString("templateName",ref.optString("template"));
+   if(!template.isEmpty()&&!template.equals("global(lfg)"))continue;
+   JSONObject info=h.optJSONObject("relatedInfo");if(info==null)info=new JSONObject();
+   String description="";
+   JSONObject described=info.optJSONObject("description");
+   if(described!=null)description=described.optString("text");
+   if(description.isEmpty()&&info.opt("description") instanceof String)description=info.optString("description");
+   if(description.isEmpty())description=h.optString("description");
+   String owner="";
+   JSONArray owners=info.optJSONArray("sessionOwners");
+   if(owners!=null&&owners.length()>0)owner=owners.optString(0);
+   if(owner.isEmpty())owner=h.optString("ownerXuid",info.optString("hostXuid"));
+   out.put(new JSONObject().put("handleId",h.optString("id")).put("sessionName",name)
+    .put("scid",scid).put("description",description).put("ownerXuid",owner));}
+  return out;
+ }
+ static JSONObject lfgSearch(JSONObject account,String scid)throws Exception{
+  String value=validScid(scid);
+  JSONObject body=new JSONObject().put("type","search").put("scid",value)
+   .put("templateName","global(lfg)").put("filter","session/roles/lfg/confirmed/needs gt 0")
+   .put("orderBy","suggestedLfg desc").put("followed",false).put("includeScheduled",true)
+   .put("communicatePermissionRequired",true);
+  JSONObject root=Net.xbox("https://sessiondirectory.xboxlive.com/handles/query?include=relatedInfo",auth(account),"107","POST",body);
+  return new JSONObject().put("results",parsePosts(root));
+ }
+ static JSONObject lfgCreate(JSONObject account,String scid,String description)throws Exception{
+  String value=validScid(scid),text=description.trim();
+  if(text.isEmpty()||text.length()>200)throw new Exception("Write a post description (up to 200 characters).");
+  String name=UUID.randomUUID().toString();
+  JSONArray changeTypes=new JSONArray();
+  for(String c:new String[]{"membersList","membersStatus","joinability","customProperty","membersCustomProperty","roles","scheduledtime"})changeTypes.put(c);
+  JSONObject system=new JSONObject().put("active",true).put("connection",UUID.randomUUID().toString())
+   .put("subscription",new JSONObject().put("id",UUID.randomUUID().toString()).put("changeTypes",changeTypes))
+   .put("secondarySubscriptions",new JSONObject().put(UUID.randomUUID().toString(),
+    new JSONObject().put("changeTypes",changeTypes).put("rta",new JSONObject().put("connection",UUID.randomUUID().toString()))));
+  JSONObject member=new JSONObject().put("properties",new JSONObject().put("system",system))
+   .put("constants",new JSONObject().put("system",new JSONObject().put("xuid",account.getString("xuid")).put("initialize",true)));
+  JSONObject session=new JSONObject()
+   .put("members",new JSONObject().put("me",member))
+   .put("properties",new JSONObject().put("system",new JSONObject()
+    .put("joinRestriction","followed").put("readRestriction","followed")
+    .put("searchHandleVisibility","xboxlive")
+    .put("description",new JSONObject().put("text",text).put("locale","en"))))
+   .put("roleTypes",new JSONObject().put("lfg",new JSONObject().put("ownerManaged",true)
+    .put("roles",new JSONObject().put("confirmed",new JSONObject().put("target",3).put("max",15)))));
+  Net.xbox("https://sessiondirectory.xboxlive.com/serviceconfigs/"+value+"/sessiontemplates/global(lfg)/sessions/"+name,auth(account),"107","PUT",session);
+  JSONObject handle=new JSONObject()
+   .put("searchAttributes",new JSONObject().put("tags",new JSONArray()).put("achievementIds",new JSONArray()).put("locale","en"))
+   .put("sessionRef",new JSONObject().put("scid",value).put("templateName","global(lfg)").put("name",name))
+   .put("type","search").put("version",1);
+  JSONArray posts=parsePosts(Net.xbox("https://sessiondirectory.xboxlive.com/handles",auth(account),"107","POST",handle));
+  if(posts.length()>0)return new JSONObject().put("post",posts.getJSONObject(0));
+  return new JSONObject().put("post",new JSONObject().put("handleId","").put("sessionName",name)
+   .put("scid",value).put("description",text).put("ownerXuid",account.getString("xuid")));
+ }
+ static JSONObject lfgDelete(JSONObject account,JSONObject post)throws Exception{
+  String owner=post.optString("ownerXuid");
+  if(!owner.isEmpty()&&!owner.equals(account.getString("xuid")))throw new Exception("You can only delete your own LFG posts.");
+  String handle=post.optString("handleId");
+  if(!handle.isEmpty())Net.xbox("https://sessiondirectory.xboxlive.com/handles/"+handle,auth(account),"107","DELETE",null);
+  Net.xbox("https://sessiondirectory.xboxlive.com/serviceconfigs/"+validScid(post.getString("scid"))
+   +"/sessiontemplates/global(lfg)/sessions/"+post.getString("sessionName")+"/members/me",auth(account),"107","DELETE",null);
+  return new JSONObject().put("message","Post deleted.");
+ }
+ // Tile key mirrors Xbox360Gamerpic.tileKey: title hex + pic ID zero-padded to 8, twice.
+ static String tileKey(String title,String pic)throws Exception{
+  String t=title.trim(),p=pic.trim();
+  if(t.isEmpty()||p.isEmpty())throw new Exception("Could not parse a title ID and pic ID from that link.");
+  if(p.length()>8)throw new Exception("Pic ID "+p+" is longer than 8 characters.");
+  String padded="00000000".substring(p.length())+p;
+  return t+padded+padded;
+ }
+ static JSONObject setGamerpic(JSONObject account,String title,String pic)throws Exception{
+  String key=tileKey(title,pic);
+  Net.xbox("https://profile.xboxlive.com/users/me/profile/settings/batch",auth(account),"2","POST",
+   new JSONObject().put("settings",new JSONArray().put(new JSONObject().put("userSetting",
+    new JSONObject().put("id","Xbox360Gamerpic").put("value",key+"\0")))));
+  Net.xbox("https://profile.xboxlive.com/users/me/profile/settings/batch",auth(account),"2","POST",
+   new JSONObject().put("settings",new JSONArray().put(new JSONObject().put("userSetting",
+    new JSONObject().put("id","PublicGamerpic").put("value","")))));
+  return new JSONObject().put("message","Gamerpic set. It can take a little while to show everywhere.");
+ }
+}
