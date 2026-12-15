@@ -153,8 +153,10 @@ struct AchievementView: View {
                     Button("Select visible") { for row in visible where m.unavailable(row, game: game) == nil { selected.insert(row.id) } }
                     Spacer(); Button("Clear") { selected = [] }
                 }.font(.caption)
-                Button("Unlock \(selected.count) selected together") { Task { await m.unlockTogether(m.rows.filter { selected.contains($0.id) },game:game) } }.font(.body.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,4).buttonStyle(.borderedProminent).tint(Color(hex:"2E7D52")).disabled(selected.isEmpty || m.running || m.busy)
-                Button("Add \(selected.count) to queue") { m.enqueue(m.rows.filter { selected.contains($0.id) }, game: game) }.frame(maxWidth:.infinity).padding(.vertical,4).buttonStyle(.bordered).disabled(selected.isEmpty || m.running)
+                HStack(spacing:10) {
+                    Button("Unlock \(selected.count) together") { Task { await m.unlockTogether(m.rows.filter { selected.contains($0.id) },game:game) } }.font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).buttonStyle(.borderedProminent).tint(Color(hex:"2E7D52")).disabled(selected.isEmpty || m.running || m.busy)
+                    Button("Add \(selected.count) to queue") { m.enqueue(m.rows.filter { selected.contains($0.id) }, game: game) }.font(.subheadline).frame(maxWidth:.infinity).buttonStyle(.bordered).disabled(selected.isEmpty || m.running)
+                }
             }
             ForEach(groupNames, id: \.self) { group in
                 Section {

@@ -14,6 +14,7 @@ struct FindGamesView: View {
     @State private var platforms = Set(TitlePlatform.allCases)
     @State private var directLookup = false
     @State private var showUnsupported = false
+    @State private var lastSearched = ""
     @AppStorage("findGames.recentSearches") private var recentSearchesJSON = "[]"
     private var recentSearches: [String] { (try? JSONSerialization.jsonObject(with:Data(recentSearchesJSON.utf8))) as? [String] ?? [] }
     private func rememberSearch(_ raw: String) {
@@ -120,6 +121,10 @@ struct FindGamesView: View {
             .navigationDestination(item:$selected) { AchievementView(game:$0) }
             .task(id:request) {
                 guard request > 0 else { return }
+                // Returning from a game re-runs this task; keep the existing
+                // results instead of clearing and searching again.
+                if query == lastSearched && !results.isEmpty { return }
+                lastSearched = query
                 if !offlinePreview { rememberSearch(query) }
                 searching = true; results = []; showUnsupported = false; message = "Searching the public game catalogue…"
                 directLookup = (try? TitleSearch.direct(query)) != nil
