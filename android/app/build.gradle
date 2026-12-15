@@ -6,6 +6,9 @@ android {
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  buildFeatures { buildConfig true }
  testOptions { unitTests.all { testLogging { events "passed", "failed", "skipped"; exceptionFormat "full" } } }
+ applicationVariants.all { variant ->
+  variant.outputs.all { outputFileName = "GamerscoreLabs-Android-${variant.versionName}.apk" }
+ }
  lint { abortOnError true; disable 'OldTargetApi','GradleDependency','ObsoleteSdkInt','SetJavaScriptEnabled','JavascriptInterface','Deprecated','UnusedResources','MissingTranslation' }
 }
 dependencies {
