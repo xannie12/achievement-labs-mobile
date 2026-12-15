@@ -983,6 +983,33 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         default: return nil
         }
     }
+    /// Copy-paste support report. Contains no tokens or credentials.
+    func diagnosticsReport() -> String {
+        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown"
+        let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "Unknown"
+        var lines = ["Achievement Labs Mobile diagnostics",
+                     "App: \(version) (\(build)) · \(Bundle.main.bundleIdentifier ?? "Unknown")",
+                     "iOS: \(UIDevice.current.systemVersion)"]
+        if let account {
+            lines.append("Account: \(account.gamertag)")
+            lines.append("Sign-in profile: \(account.loginProfile ?? "Manual / previous beta")")
+            if account.eventToken.isEmpty { lines.append("Event token: none") }
+            else if let expiry = EventTokenLifetime.expiry(account) {
+                lines.append("Event token: expires \(expiry.formatted(date:.abbreviated,time:.shortened))")
+            } else { lines.append("Event token: present, expiry unknown") }
+            if let debug = account.gamerpicDebug, !debug.isEmpty { lines.append("Gamerpic: \(debug)") }
+        } else { lines.append("Account: signed out") }
+        lines.append("Catalog: \(eventSyncStatus)")
+        if !sessionStatus.isEmpty { lines.append("Session: \(sessionStatus)") }
+        if !eventTokenProbeStatus.isEmpty { lines.append("Event token status: \(eventTokenProbeStatus)") }
+        lines.append("Spoofing: \(spoofStatus)")
+        if !spoofDiagnostics.isEmpty { lines.append(spoofDiagnostics) }
+        if !spoofCleanupStatus.isEmpty { lines.append("Spoof cleanup: \(spoofCleanupStatus)") }
+        if !gamerpicStatus.isEmpty { lines.append("Gamerpic status: \(gamerpicStatus)") }
+        lines.append("Updates: \(updateStatus)")
+        if !transportDiagnostics.isEmpty { lines.append("Connections:\n\(transportDiagnostics)") }
+        return lines.joined(separator:"\n")
+    }
     func resolveFoundGame(_ candidate: Game) async throws -> Game {
         guard account != nil else { throw LabsError.message("Sign in to Xbox to open achievements.") }
         let version = generation

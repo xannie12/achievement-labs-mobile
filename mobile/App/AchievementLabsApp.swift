@@ -371,6 +371,7 @@ struct SettingsView: View {
                     if category == .library { librarySettings }
                     if category == .app { appSettings }
                     if category == .appearance { AppearanceSettings() }
+                    if category == .diagnostics { DiagnosticsSettings() }
                 }
             }.navigationTitle("Settings").navigationBarTitleDisplayMode(.inline).labsPage()
             .toolbar {
@@ -492,15 +493,6 @@ struct SettingsView: View {
                     Text("System-task mode requires iOS 26 and a grant before leaving. Extended audio works only during your finite spoofing session. iOS can still stop either mode. Accepted actions need Xbox verification. Either session can start first; extended mode is shared once spoofing begins.").font(.caption2).foregroundStyle(.secondary)
                     Text("When background mode is enabled, remembered sign-in and queue files remain accessible after the first device unlock. They stay protected on this device.").font(.caption2).foregroundStyle(.secondary)
                 }.listRowBackground(LabsGlassSurface())
-                Section("Secure connections") {
-                    Text("Xbox event collector: Windows · Microsoft root validated")
-                    Button("Test secure connections") { Task { await m.checkSecureConnections() } }.disabled(m.running || m.presenceRunning || m.checkingConnections)
-                    Text("Connection checks send no account credentials or achievement events. Certificate validation stays enabled. Xbox event templates use the Windows collector. Its Microsoft root is validated only for that exact host.").font(.caption2).foregroundStyle(.secondary)
-                    if !m.transportDiagnostics.isEmpty {
-                        Text(m.transportDiagnostics).font(.caption.monospaced()).textSelection(.enabled)
-                        Button("Copy connection diagnostics") { UIPasteboard.general.string = m.transportDiagnostics }
-                    }
-                }.listRowBackground(LabsGlassSurface())
                 Section("Notifications") { Button("Allow notifications") { Task { await m.requestNotifications() } } }.listRowBackground(LabsGlassSurface())
                 Section("Mobile beta") {
                     Text("Standalone iPhone and iPad app · " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown")).font(.headline)
@@ -508,5 +500,31 @@ struct SettingsView: View {
                     Text("App identifier: " + (Bundle.main.bundleIdentifier ?? "Unknown")).font(.caption2).textSelection(.enabled)
                     Link("Project on GitHub",destination: URL(string:"https://github.com/Achievement-Labs/achievement-labs-mobile")!)
                 }.listRowBackground(LabsGlassSurface())
+    }
+}
+
+/// One place for every diagnostic the app produces, so users can copy a
+/// single report into the support server instead of hunting through pages.
+struct DiagnosticsSettings: View {
+    @EnvironmentObject var m: MobileModel
+    @State private var copied = false
+    var body: some View {
+        Section("Support report") {
+            Text("Copy this report and paste it in the support channel when reporting a problem. It contains no tokens or passwords.").font(.caption).foregroundStyle(.secondary)
+            Button(copied ? "Copied" : "Copy full diagnostics report") {
+                UIPasteboard.general.string = m.diagnosticsReport()
+                copied = true
+            }
+            Text(m.diagnosticsReport()).font(.caption.monospaced()).textSelection(.enabled)
+        }.listRowBackground(LabsGlassSurface())
+        Section("Secure connections") {
+            Text("Xbox event collector: Windows · Microsoft root validated")
+            Button("Test secure connections") { Task { await m.checkSecureConnections() } }.disabled(m.running || m.presenceRunning || m.checkingConnections)
+            Text("Connection checks send no account credentials or achievement events. Certificate validation stays enabled. Xbox event templates use the Windows collector. Its Microsoft root is validated only for that exact host.").font(.caption2).foregroundStyle(.secondary)
+            if !m.transportDiagnostics.isEmpty {
+                Text(m.transportDiagnostics).font(.caption.monospaced()).textSelection(.enabled)
+                Button("Copy connection diagnostics") { UIPasteboard.general.string = m.transportDiagnostics }
+            }
+        }.listRowBackground(LabsGlassSurface())
     }
 }
