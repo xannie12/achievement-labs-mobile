@@ -19,6 +19,8 @@ final class Catalogue {
  // The cached index is verified again on every start, so a modified file is never trusted.
  void load()throws Exception{File i=new File(folder,"index.json"),s=new File(folder,"index.json.sig");if(!i.exists()||!s.exists())return;JSONObject j=CatalogFeed.index(read(i),read(s),0);synchronized(lock){index=j.getJSONObject("titles");revision=j.getInt("revision");cachedTitle=null;cachedValue=null;}}
  boolean empty(){synchronized(lock){return index.length()==0;}}
+ boolean hasEventData(String title){synchronized(lock){JSONObject e=index.optJSONObject(title);return (e!=null&&e.isNull("reason"))||synced.has(title);}}
+ boolean hasKnownAchievements(String title){for(int i=0;i<packs.length();i++)if(title.equals(packs.optJSONObject(i).optString("titleId")))return true;return false;}
  int ready(){int n=0;synchronized(lock){for(Iterator<String> it=index.keys();it.hasNext();)if(index.optJSONObject(it.next()).isNull("reason"))n++;}return n;}
  // Downloads and installs a newer signed index; returns the number of titles with mobile recipes.
  int sync()throws Exception{byte[] data=fetch.get(CatalogFeed.INDEX,CatalogFeed.INDEX_LIMIT),signature=fetch.get(CatalogFeed.SIGNATURE,CatalogFeed.SIGNATURE_LIMIT);return install(data,signature);}
