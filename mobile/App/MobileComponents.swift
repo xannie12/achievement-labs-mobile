@@ -54,9 +54,9 @@ struct GameHeader: View {
     @EnvironmentObject var m: MobileModel
     var body: some View {
         HStack(spacing:12) {
-            GameArt(url:game.image,size:56)
+            GameArt(url:game.image,size:60)
             VStack(alignment:.leading,spacing:4) {
-                Text(game.name).font(.headline).textSelection(.enabled)
+                Text(game.name).font(.title3.weight(.semibold)).lineLimit(2).textSelection(.enabled)
                 Text(game.platforms.joined(separator:" / ")).font(.caption2).foregroundStyle(.secondary)
                 HStack(spacing:6) {
                     Text("\(game.unlocked)/\(game.total > 0 ? String(game.total) : "?") achievements").font(.caption)
@@ -64,7 +64,7 @@ struct GameHeader: View {
                 }
                 Text("Title ID \(game.id)").font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
             }
-        }.padding(.vertical,2)
+        }.padding(.vertical,6)
     }
 }
 struct LibraryGameRow: View {

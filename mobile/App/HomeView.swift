@@ -27,19 +27,26 @@ struct HomeView: View {
                         }.buttonStyle(.borderless)
                     }.listRowBackground(LabsGlassSurface())
                     if m.games.contains(where: { !$0.lastPlayed.isEmpty }) {
-                        Section("Recently played") {
-                            ForEach(Array(m.games.filter { !$0.lastPlayed.isEmpty }.sorted { $0.lastPlayed > $1.lastPlayed }.prefix(3))) { game in
+                        Section {
+                            Text("Recently played").font(.headline)
+                                .listRowBackground(Color.clear)
+                                .listRowInsets(EdgeInsets(top:6,leading:4,bottom:0,trailing:4))
+                        }
+                        ForEach(Array(m.games.filter { !$0.lastPlayed.isEmpty }.sorted { $0.lastPlayed > $1.lastPlayed }.prefix(3))) { game in
+                            Section {
                                 NavigationLink { AchievementView(game:game) } label: { LibraryGameRow(game:game) }
+                                    .listRowInsets(EdgeInsets(top:8,leading:14,bottom:8,trailing:14))
+                                    .listRowBackground(LabsGlassSurface())
                             }
-                        }.listRowBackground(LabsGlassSurface())
+                        }
                     }
                 }
                 Section("Connect") {
                     Button { if let url = m.beginBrowserLogin() {
                         if m.signInBrowser == "Safari" { safariPending = true; openURL(url) }
                         else { embeddedLogin = SignInPage(url:url) }
-                    } } label: { Label("Sign in with Microsoft",systemImage:"person.crop.circle.badge.checkmark") }.disabled(m.busy || m.running || m.presenceRunning)
-                    Button { sync = true } label: { Label("Sync from PC",systemImage:"qrcode.viewfinder") }.disabled(m.busy || m.running || m.presenceRunning)
+                    } } label: { Label("Sign in with Microsoft",systemImage:"person.crop.circle.badge.checkmark").font(.body) }.disabled(m.busy || m.running || m.presenceRunning)
+                    Button { sync = true } label: { Label("Sync from PC",systemImage:"qrcode.viewfinder").font(.body) }.disabled(m.busy || m.running || m.presenceRunning)
                     Text("Scan the codes from the mobile icon in the PC app, or use normal Microsoft sign-in.").font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(LabsGlassSurface())
                 if safariPending {
@@ -49,7 +56,7 @@ struct HomeView: View {
                     }.listRowBackground(LabsGlassSurface())
                 }
                 Section { Button("Settings and launch page",systemImage:"gear") { m.selectedTab = 3 } }.listRowBackground(LabsGlassSurface())
-            }.listSectionSpacing(.compact).labsPage().navigationTitle("Home").navigationBarTitleDisplayMode(.inline)
+            }.listSectionSpacing(4).labsPage().navigationTitle("Home").navigationBarTitleDisplayMode(.inline)
             .refreshable { await m.refreshGames() }
             .toolbar { Button { Task { await m.refreshGames() } } label: { Image(systemName:"arrow.clockwise") }.disabled(m.account == nil || m.busy).accessibilityLabel("Refresh profile and library") }
             .sheet(isPresented:$sync) { PCSyncView() }
