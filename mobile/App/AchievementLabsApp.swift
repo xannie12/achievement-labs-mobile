@@ -153,8 +153,8 @@ struct AchievementView: View {
                     Button("Select visible") { for row in visible where m.unavailable(row, game: game) == nil { selected.insert(row.id) } }
                     Spacer(); Button("Clear") { selected = [] }
                 }.font(.caption)
-                Button("Unlock \(selected.count) selected together") { Task { await m.unlockTogether(m.rows.filter { selected.contains($0.id) },game:game) } }.disabled(selected.isEmpty || m.running || m.busy)
-                Button("Add \(selected.count) to queue") { m.enqueue(m.rows.filter { selected.contains($0.id) }, game: game) }.disabled(selected.isEmpty || m.running)
+                Button("Unlock \(selected.count) selected together") { Task { await m.unlockTogether(m.rows.filter { selected.contains($0.id) },game:game) } }.font(.body.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,4).buttonStyle(.borderedProminent).tint(Color(hex:"2E7D52")).disabled(selected.isEmpty || m.running || m.busy)
+                Button("Add \(selected.count) to queue") { m.enqueue(m.rows.filter { selected.contains($0.id) }, game: game) }.frame(maxWidth:.infinity).padding(.vertical,4).buttonStyle(.bordered).disabled(selected.isEmpty || m.running)
             }.listRowBackground(LabsGlassSurface())
             ForEach(groupNames, id: \.self) { group in
                 Section {
@@ -167,10 +167,10 @@ struct AchievementView: View {
                                     Spacer(minLength: 6)
                                     if row.unlocked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(hex:"86D7AC")).accessibilityLabel("Unlocked") }
                                 }
-                                HStack { Text("ID \(row.id) · \(row.score)G").font(.caption2).foregroundStyle(.secondary); Spacer(); Button(row.unlocked ? "Retry" : "Unlock") { Task { await m.unlock(row, game: game) } }.buttonStyle(.bordered).disabled(m.busy || m.running || m.unavailable(row, game: game) != nil) }
+                                HStack { Text("\(row.score)G").font(.caption.weight(.semibold)).padding(.horizontal,8).padding(.vertical,3).background(Color(hex:"86D7AC").opacity(0.15),in:Capsule()); Text("ID \(row.id)").font(.caption2).foregroundStyle(.secondary); Spacer(); Button(row.unlocked ? "Retry" : "Unlock") { Task { await m.unlock(row, game: game) } }.buttonStyle(.bordered).disabled(m.busy || m.running || m.unavailable(row, game: game) != nil) }
                                 if let reason = m.unavailable(row, game: game) { Text(reason).font(.caption2).foregroundStyle(.secondary) }
                                 if let result = m.rowResults[row.id] { Text(result).font(.caption).foregroundStyle(.orange) }
-                            }.padding(.vertical,6)
+                            }.padding(.vertical,10)
                         }
                     } label: { Text(group).foregroundStyle(Color(hex:"86D7AC")).font(.headline) }
                 }.listRowBackground(LabsGlassSurface())

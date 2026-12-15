@@ -45,8 +45,8 @@ struct HomeView: View {
                     Button { if let url = m.beginBrowserLogin() {
                         if m.signInBrowser == "Safari" { safariPending = true; openURL(url) }
                         else { embeddedLogin = SignInPage(url:url) }
-                    } } label: { Label("Sign in with Microsoft",systemImage:"person.crop.circle.badge.checkmark").font(.body) }.disabled(m.busy || m.running || m.presenceRunning)
-                    Button { sync = true } label: { Label("Sync from PC",systemImage:"qrcode.viewfinder").font(.body) }.disabled(m.busy || m.running || m.presenceRunning)
+                    } } label: { Label("Sign in with Microsoft",systemImage:"person.crop.circle.badge.checkmark").font(.body.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,6) }.buttonStyle(.borderedProminent).tint(Color(hex:"2E7D52")).disabled(m.busy || m.running || m.presenceRunning)
+                    Button { sync = true } label: { Label("Sync from PC",systemImage:"qrcode.viewfinder").font(.body).frame(maxWidth:.infinity).padding(.vertical,6) }.buttonStyle(.bordered).disabled(m.busy || m.running || m.presenceRunning)
                     Text("Scan the codes from the mobile icon in the PC app, or use normal Microsoft sign-in.").font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(LabsGlassSurface())
                 if safariPending {
