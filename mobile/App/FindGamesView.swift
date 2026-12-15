@@ -13,6 +13,7 @@ struct FindGamesView: View {
     @State private var selected: Game?
     @State private var platforms = Set(TitlePlatform.allCases)
     @State private var directLookup = false
+    @State private var showUnsupported = false
     @AppStorage("findGames.recentSearches") private var recentSearchesJSON = "[]"
     private var recentSearches: [String] { (try? JSONSerialization.jsonObject(with:Data(recentSearchesJSON.utf8))) as? [String] ?? [] }
     private func rememberSearch(_ raw: String) {
@@ -28,10 +29,18 @@ struct FindGamesView: View {
         list.remove(atOffsets:offsets)
         if let data = try? JSONSerialization.data(withJSONObject:list), let text = String(data:data,encoding:.utf8) { recentSearchesJSON = text }
     }
-    private var visible: [Game] {
+    private var ranked: [Game] {
         results.filter { directLookup || !TitlePlatform.groups($0.platforms).isDisjoint(with:platforms) }
             .sorted { (m.searchRank($0), $0.name) < (m.searchRank($1), $1.name) }
     }
+    /// Empty shells (no event data, no known achievements) stay hidden when a
+    /// supported result exists, unless the user asks to see everything.
+    private var visible: [Game] {
+        if directLookup || showUnsupported { return ranked }
+        let supported = ranked.filter { m.searchRank($0) < 2 }
+        return supported.isEmpty ? ranked : supported
+    }
+    private var hiddenCount: Int { ranked.count - visible.count }
     private var offlinePreview: Bool {
         #if DEBUG
         return ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("--ui-preview=") }
@@ -82,6 +91,10 @@ struct FindGamesView: View {
                 }
                 Section("Results · \(visible.count) / \(results.count)") {
                     if !results.isEmpty && visible.isEmpty { Text(platforms.isEmpty ? "Select at least one platform." : "No matches on the selected platforms. Try All.").foregroundStyle(.secondary) }
+                    if hiddenCount > 0 {
+                        Button(showUnsupported ? "Hide unsupported results" : "Show \(hiddenCount) unsupported results") { showUnsupported.toggle() }
+                            .font(.caption)
+                    }
                     ForEach(visible) { game in
                         Button {
                             opening = true
@@ -108,7 +121,7 @@ struct FindGamesView: View {
             .task(id:request) {
                 guard request > 0 else { return }
                 if !offlinePreview { rememberSearch(query) }
-                searching = true; results = []; message = "Searching the public game catalogue…"
+                searching = true; results = []; showUnsupported = false; message = "Searching the public game catalogue…"
                 directLookup = (try? TitleSearch.direct(query)) != nil
                 defer { searching = false }
                 do {
