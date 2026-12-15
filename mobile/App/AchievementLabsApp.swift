@@ -163,7 +163,7 @@ struct AchievementView: View {
                             VStack(alignment: .leading,spacing: 8) {
                                 HStack(alignment: .top) {
                                     Button { if selected.contains(row.id) { selected.remove(row.id) } else { selected.insert(row.id) } } label: { Image(systemName: selected.contains(row.id) ? "checkmark.square.fill" : "square").font(.title3) }.disabled(m.running || m.unavailable(row, game: game) != nil).accessibilityLabel("Select \(row.name)")
-                                    VStack(alignment: .leading,spacing: 5) { Text(row.name).font(.headline); Text(row.detail).font(.caption).foregroundStyle(.secondary) }
+                                    VStack(alignment: .leading,spacing: 5) { Text(row.name).font(.headline).lineLimit(1).truncationMode(.tail); Text(row.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                                     Spacer(minLength: 6)
                                     if row.unlocked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(hex:"86D7AC")).accessibilityLabel("Unlocked") }
                                 }
@@ -176,7 +176,7 @@ struct AchievementView: View {
                 }.listRowBackground(LabsGlassSurface())
             }
         }
-        .labsPage().navigationTitle("Achievements").navigationBarTitleDisplayMode(.inline)
+        .labsPage().listSectionSpacing(4).navigationTitle("Achievements").navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Search achievements")
         .task(id: game.id) { await m.load(game) }
         .refreshable { await m.load(game) }
