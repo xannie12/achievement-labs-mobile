@@ -28,7 +28,10 @@ struct FindGamesView: View {
         list.remove(atOffsets:offsets)
         if let data = try? JSONSerialization.data(withJSONObject:list), let text = String(data:data,encoding:.utf8) { recentSearchesJSON = text }
     }
-    private var visible: [Game] { results.filter { directLookup || !TitlePlatform.groups($0.platforms).isDisjoint(with:platforms) } }
+    private var visible: [Game] {
+        results.filter { directLookup || !TitlePlatform.groups($0.platforms).isDisjoint(with:platforms) }
+            .sorted { (m.searchRank($0), $0.name) < (m.searchRank($1), $1.name) }
+    }
     private var offlinePreview: Bool {
         #if DEBUG
         return ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("--ui-preview=") }
@@ -91,6 +94,7 @@ struct FindGamesView: View {
                             VStack(alignment:.leading,spacing:4) {
                                 Text(game.name).foregroundStyle(.primary)
                                 Text("Title ID \(game.id) · \(game.platforms.isEmpty ? "Platform unavailable" : game.platforms.joined(separator:" / "))").font(.caption).foregroundStyle(.secondary)
+                                if let badge = m.searchBadge(game) { Text(badge).font(.caption2).foregroundStyle(.secondary) }
                             }
                         }.disabled(opening || m.busy || m.account == nil)
                     }

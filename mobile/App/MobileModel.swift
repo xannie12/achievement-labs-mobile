@@ -968,6 +968,21 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         do { let game = try await readWithAccount { try await api.game(id,account:$0) }; guard !Task.isCancelled, version == generation else { return }; titleDetails[id] = withTotal(game) }
         catch { /* Keep typed IDs usable when title lookup is unavailable. */ }
     }
+    /// Search ranking: ready event data first, then titles with known
+    /// achievement lists, then other modern titles, legacy last.
+    func searchRank(_ game: Game) -> Int {
+        if catalogue?.hasEventData(game.id) == true { return 0 }
+        if catalogue?.hasKnownAchievements(game.id) == true { return 1 }
+        return game.legacy ? 3 : 2
+    }
+    func searchBadge(_ game: Game) -> String? {
+        switch searchRank(game) {
+        case 0: return "Event data ready"
+        case 1: return "Achievements known"
+        case 3: return "Read-only on mobile"
+        default: return nil
+        }
+    }
     func resolveFoundGame(_ candidate: Game) async throws -> Game {
         guard account != nil else { throw LabsError.message("Sign in to Xbox to open achievements.") }
         let version = generation
