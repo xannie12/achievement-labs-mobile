@@ -92,10 +92,6 @@ struct FindGamesView: View {
                 }
                 Section("Results · \(visible.count) / \(results.count)") {
                     if !results.isEmpty && visible.isEmpty { Text(platforms.isEmpty ? "Select at least one platform." : "No matches on the selected platforms. Try All.").foregroundStyle(.secondary) }
-                    if hiddenCount > 0 {
-                        Button(showUnsupported ? "Hide unsupported results" : "Show \(hiddenCount) unsupported results") { showUnsupported.toggle() }
-                            .font(.caption)
-                    }
                     ForEach(visible) { game in
                         Button {
                             opening = true
@@ -111,6 +107,10 @@ struct FindGamesView: View {
                                 if let badge = m.searchBadge(game) { Text(badge).font(.caption2).foregroundStyle(.secondary) }
                             }
                         }.disabled(opening || m.busy || m.account == nil)
+                    }
+                    if hiddenCount > 0 {
+                        Button(showUnsupported ? "Hide unsupported results" : "Show \(hiddenCount) unsupported results") { showUnsupported.toggle() }
+                            .font(.caption)
                     }
                 }
                 Section {
