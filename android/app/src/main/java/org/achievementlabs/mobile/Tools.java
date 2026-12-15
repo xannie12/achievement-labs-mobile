@@ -5,7 +5,7 @@ import java.util.*;
 // TitleListExtractor, LFGService, Xbox360Gamerpic). All requests go through Net, so the
 // same host allowlist and authorization handling apply. No tokens are returned to JS.
 final class Tools {
- static String auth(JSONObject account){return account.getString("authorization");}
+ static String auth(JSONObject account){return account.optString("authorization");}
  static JSONArray profiles(JSONObject root)throws Exception{
   JSONArray users=root.optJSONArray("profileUsers");
   if(users==null)throw new Exception("Xbox did not return profile data.");
