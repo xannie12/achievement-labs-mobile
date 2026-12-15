@@ -53,7 +53,7 @@ struct FindGamesView: View {
             List {
                 Section {
                     TextField("Game name or Title ID",text:$query).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search).onSubmit { if !searching { request += 1 } }
-                    Button("Search all games",systemImage:"magnifyingglass") { request += 1 }.disabled(query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || searching || opening)
+                    Button("Search all games",systemImage:"magnifyingglass") { request += 1 }.font(.body.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,4).buttonStyle(.borderedProminent).tint(Color(hex:"2E7D52")).disabled(query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || searching || opening)
                     if searching || opening { ProgressView() }
                     Text(message).font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(LabsGlassSurface())
@@ -115,7 +115,7 @@ struct FindGamesView: View {
                 Section {
                     Text("Choose the correct edition to open its achievements. Xbox sign-in is required to view account progress. Search results do not confirm achievement or event support and do not add games to your profile.").font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(LabsGlassSurface())
-            }.labsPage().navigationTitle("Find any game").navigationBarTitleDisplayMode(.inline)
+            }.labsPage().listSectionSpacing(4).navigationTitle("Find any game").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { dismiss() } } }
             .navigationDestination(item:$selected) { AchievementView(game:$0) }
             .task(id:request) {

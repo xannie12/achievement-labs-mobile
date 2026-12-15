@@ -65,7 +65,7 @@ struct QueueView: View {
             }
             Button(m.presenceRunning ? "Stop spoofing" : "Start spoofing",systemImage:m.presenceRunning ? "stop.fill" : "play.fill") {
                 if m.presenceRunning { Task { await m.stopPresence() } } else { m.startPresence(m.presenceTitle) }
-            }.buttonStyle(.bordered).frame(maxWidth:.infinity).disabled(m.presenceRunning ? false : m.account == nil || m.busy || !JSON.numeric(m.presenceTitle))
+            }.font(.body.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,4).buttonStyle(.borderedProminent).tint(m.presenceRunning ? Color.red : Color(hex:"2E7D52")).disabled(m.presenceRunning ? false : m.account == nil || m.busy || !JSON.numeric(m.presenceTitle))
             Text(m.spoofStatus).font(.caption).foregroundStyle(.secondary)
             if m.continueSpoofInBackground || m.continueQueueInBackground { Text(m.extendedAudio.active ? m.extendedAudio.status : m.continuedQueue.status).font(.caption2).foregroundStyle(.secondary) }
         }.labsTile()
@@ -82,7 +82,7 @@ struct QueueView: View {
                 }.font(.caption)
             }
             Button(m.running ? "Pause queue" : "Start / Resume queue",systemImage:m.running ? "pause.fill" : "play.fill") { if m.running { m.pauseQueue() } else { m.startQueue() } }
-                .buttonStyle(.borderedProminent).foregroundStyle(appearance.accentInk).disabled(m.account == nil || m.busy || m.queue.isEmpty || m.editingQueueDelay)
+                .font(.body.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,4).buttonStyle(.borderedProminent).tint(Color(hex:"2E7D52")).disabled(m.account == nil || m.busy || m.queue.isEmpty || m.editingQueueDelay)
             Text(m.status).font(.caption).foregroundStyle(.secondary)
             if m.continueQueueInBackground { Text(m.extendedAudio.active ? m.extendedAudio.status : m.continuedQueue.status).font(.caption2).foregroundStyle(.secondary) }
         }.labsTile()

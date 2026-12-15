@@ -241,7 +241,7 @@ struct SessionSettingsView: View {
                     Text("To sync: Export queue sync file → copy the JSON file to your other device → Import queue sync file there while signed into the same account. This is a manual transfer; loading requires Start.").font(.caption2).foregroundStyle(.secondary)
                     }
                 }.listRowBackground(LabsGlassSurface())
-            }.scrollDismissesKeyboard(.interactively).listSectionSpacing(.compact).navigationTitle("Session Settings").navigationBarTitleDisplayMode(.inline).labsPage()
+            }.scrollDismissesKeyboard(.interactively).listSectionSpacing(4).navigationTitle("Session Settings").navigationBarTitleDisplayMode(.inline).labsPage()
             .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } } }
             .confirmationDialog("Delete saved queue?",isPresented:Binding(get:{ deletingSaved != nil },set:{ if !$0 { deletingSaved = nil } }),titleVisibility:.visible) {
                 if let saved = deletingSaved {
@@ -373,7 +373,7 @@ struct SettingsView: View {
                     if category == .appearance { AppearanceSettings() }
                     if category == .diagnostics { DiagnosticsSettings() }
                 }
-            }.navigationTitle("Settings").navigationBarTitleDisplayMode(.inline).labsPage()
+            }.listSectionSpacing(4).navigationTitle("Settings").navigationBarTitleDisplayMode(.inline).labsPage()
             .toolbar {
                 Button { Task { await m.refreshGames() } } label: { Image(systemName: "arrow.clockwise") }.disabled(m.account == nil || m.busy || m.running || m.presenceRunning).accessibilityLabel("Refresh profile")
             }
