@@ -176,7 +176,7 @@ public struct StatEditorRow: Equatable, Identifiable {
         return submittedValue
     }
     public static func submitted(_ submitted: String, type: StatValueType, matches observed: String) -> Bool {
-        (try? StatTypedValue.parse(submitted, type: type, current: observed))?.matches(observed: observed) ?? submitted == observed
+        (try? StatTypedValue.parse(submitted, type: type, current: observed))?.matches(observed: observed) ?? (submitted == observed)
     }
     public init(titleId: String, definition: StatDefinition, currentValue: String?, mode: StatsWriteMode, serviceConfigId: String?, submittedValue: String? = nil, submittedAt: Date? = nil) {
         self.titleId = titleId; self.definition = definition; self.currentValue = currentValue
