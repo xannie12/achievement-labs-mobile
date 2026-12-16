@@ -175,6 +175,10 @@ public class StatsTests {
   assertEquals("ST4NCEH4RRY",Stats.currentFor("ARCHENEMY",arch,values));
   assertEquals("0",Stats.currentFor("STARSATTAINED",null,values));
   assertNull(Stats.currentFor("TOTALCASHEARNED",null,values));
+  // Nested properties.value is a value carrier, not a stat named "value".
+  Stats.collect(new JSONObject("{\"stats\":[{\"name\":\"BestScore\",\"properties\":{\"value\":\"9.5\"}}]}"),values,types,originals,0);
+  assertEquals("9.5",Stats.currentFor("BestScore",null,values));
+  assertFalse(values.containsKey("value"));
  }
 
  @Test public void userStatsList404IsEmptyAndOtherErrorsSurface()throws Exception{

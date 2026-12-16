@@ -440,8 +440,14 @@ public enum StatsCatalog {
         let root = try JSONSerialization.jsonObject(with: data)
         var seen = Set<String>()
         var results: [UserStatValue] = []
+        // Structural keys of a stat object, never stat names themselves:
+        // walking {"properties":{"value":"9.5"}} must not emit a stat
+        // literally named "value".
+        let reserved: Set<String> = ["value", "displayvalue", "currentvalue",
+                                     "numbervalue", "stringvalue", "properties", "metadata"]
         func add(name: String, raw: Any?, type: String?) {
             guard !name.isEmpty, name.count <= 256, let text = scalarText(raw),
+                  !reserved.contains(normalizedStatKey(name)),
                   seen.insert(normalizedStatKey(name)).inserted else { return }
             results.append(UserStatValue(name: name, value: text, type: type))
         }
@@ -470,7 +476,11 @@ public enum StatsCatalog {
                 for key in object.keys.sorted() {
                     let child = object[key]!
                     let childInStats = inStats || ["stats", "Stats"].contains(key)
-                    if childInStats, let entries = child as? [String: Any] {
+                    // Only the stats key itself opens a dictionary section.
+                    // Inheriting it would read nested objects such as
+                    // properties.value or a stat's own {"value": ...}
+                    // wrapper as stat-name dictionaries.
+                    if ["stats", "Stats"].contains(key), let entries = child as? [String: Any] {
                         // Dictionary-shaped section: keys are stat names,
                         // unless this is the {"title": {...}} wrapper.
                         for (statName, entry) in entries.sorted(by: { $0.key < $1.key }) {

@@ -230,7 +230,13 @@ final class Stats {
   if(name==null||name.isEmpty()||name.length()>256||value==null||value==JSONObject.NULL
    ||value instanceof JSONObject||value instanceof JSONArray)return;
   String key=normalizedKey(name);
-  if(key.isEmpty()||values.containsKey(key))return;
+  // Structural keys of a stat object, never stat names themselves:
+  // walking {"properties":{"value":"9.5"}} must not emit a stat
+  // literally named "value".
+  if(key.isEmpty()||values.containsKey(key)||key.equals("value")
+   ||key.equals("displayvalue")||key.equals("currentvalue")
+   ||key.equals("numbervalue")||key.equals("stringvalue")
+   ||key.equals("properties")||key.equals("metadata"))return;
   String shown=displayValue(value);
   if(shown==null)return;
   values.put(key,shown);originals.put(key,name);
@@ -271,7 +277,10 @@ final class Stats {
    for(Iterator<String> it=j.keys();it.hasNext();){
     String key=it.next();Object child=j.opt(key);
     boolean childInStats=inStats||key.equals("stats")||key.equals("Stats");
-    if(childInStats&&child instanceof JSONObject){
+    // Only the stats key itself opens a dictionary section. Inheriting
+    // it would read nested objects such as properties.value or a
+    // stat's own {"value": ...} wrapper as stat-name dictionaries.
+    if((key.equals("stats")||key.equals("Stats"))&&child instanceof JSONObject){
      JSONObject entries=(JSONObject)child;
      for(Iterator<String> names=entries.keys();names.hasNext();){
       String statName=names.next();Object entry=entries.opt(statName);
