@@ -177,7 +177,7 @@ public struct XboxService {
     }
     public func playedMinutes(_ title: String, account: Account) async throws -> Double? {
         guard JSON.numeric(title) else { throw LabsError.message("Invalid Title ID.") }
-        let data = try await request("https://userstats.xboxlive.com/batch", authorization:account.authorization, method:"POST", body:["ArrangeByField":"xuid","Xuids":[account.xuid],"Stats":[["Name":"MinutesPlayed","TitleId":title]]])
+        let data = try await request("https://userstats.xboxlive.com/batch", authorization:account.authorization, method:"POST", body:["ArrangeByField":"xuid","Xuids":[account.xuid],"Stats":[["Name":"MinutesPlayed","TitleId":Int64(title) ?? 0]]])
         func find(_ value: Any) -> Double? {
             if let object = value as? [String:Any] {
                 if JSON.string(object["name"] ?? object["Name"]).caseInsensitiveCompare("MinutesPlayed") == .orderedSame, let result = Double(JSON.string(object["value"] ?? object["Value"])), result.isFinite, result >= 0 { return result }
@@ -211,6 +211,33 @@ public struct XboxService {
         } catch let error as XboxHTTPFailure where error.status == 404 {
             return []
         }
+    }
+    /// Current values by title id and stat name through the userstats
+    /// batch endpoint, the desktop editor's read path. This bypasses the
+    /// service config id entirely, so it still answers when the catalog
+    /// SCID is a placeholder.
+    public func userStatsBatch(titleId: String, names: [String], account: Account) async throws -> [UserStatValue] {
+        guard JSON.numeric(titleId), JSON.numeric(account.xuid) else { throw LabsError.message("Invalid title or account.") }
+        let wanted = Array(Set(names.filter { !$0.isEmpty && $0.count <= 256 })).sorted().prefix(200)
+        guard !wanted.isEmpty else { return [] }
+        let body: [String: Any] = ["ArrangeByField": "xuid", "Xuids": [account.xuid],
+            "Stats": wanted.map { ["Name": $0, "TitleId": Int64(titleId) ?? 0] as [String: Any] }]
+        do {
+            let data = try await request("https://userstats.xboxlive.com/batch", authorization: account.authorization, version: "2", method: "POST", body: body)
+            return try StatsCatalog.parseUserStats(data)
+        } catch let error as XboxHTTPFailure where error.status == 404 {
+            return []
+        }
+    }
+    /// Profile-visible stats and the live service config id from TitleHub
+    /// decorations, as the desktop editor reads them. This is the same
+    /// data the Xbox profile Stats tab shows.
+    public func titleHubStats(titleId: String, account: Account) async throws -> (values: [UserStatValue], serviceConfigId: String?) {
+        guard JSON.numeric(titleId), JSON.numeric(account.xuid) else { throw LabsError.message("Invalid title or account.") }
+        let url = "https://titlehub.xboxlive.com/users/xuid(\(account.xuid))/titles/batch/decoration/GamePass,TitleHistory,Achievement,Stats,detail,scid,alternateTitleId,titleRecord"
+        let data = try await request(url, authorization: account.authorization, version: "2", method: "POST",
+                                     body: ["Pfns": NSNull(), "TitleIds": [titleId]])
+        return try StatsCatalog.parseTitleHubStats(data, titleId: titleId)
     }
     /// One stat's current value and revision. A stat that was never set
     /// reads as 404, which is a previous revision of zero, not a failure.

@@ -211,33 +211,90 @@ final class Stats {
   return s.isEmpty()?null:s;
  }
 
- // Walks a userstats response the way the desktop reader does: any object with a
- // name and a value (or properties.value) is a stat. First match per name wins.
+ // Match key across sources: catalog names (ARCHENEMY, AddGold.Value),
+ // userstats names and TitleHub display names differ in case, spacing and
+ // punctuation, so compare letters and digits only.
+ static String normalizedKey(String name){
+  return name==null?"":name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
+ }
+ // Display name without its trailing [Field] tag, as Xbox profile
+ // surfaces label the stat.
+ static String displayKey(String display){
+  String text=display==null?"":display;
+  int open=text.lastIndexOf('[');
+  if(open>=0&&text.endsWith("]"))text=text.substring(0,open);
+  return normalizedKey(text);
+ }
+ static void putValue(Map<String,String> values,Map<String,String> types,
+                      Map<String,String> originals,String name,Object value,String type){
+  if(name==null||name.isEmpty()||name.length()>256||value==null||value==JSONObject.NULL
+   ||value instanceof JSONObject||value instanceof JSONArray)return;
+  String key=normalizedKey(name);
+  if(key.isEmpty()||values.containsKey(key))return;
+  String shown=displayValue(value);
+  if(shown==null)return;
+  values.put(key,shown);originals.put(key,name);
+  if(type!=null&&!type.isEmpty())types.put(key,type);
+ }
+ static Object statValue(JSONObject j){
+  for(String key:new String[]{"value","Value","displayValue","currentValue","numberValue","stringValue"})
+   if(j.has(key)&&!j.isNull(key))return j.opt(key);
+  for(String key:new String[]{"properties","Properties"}){
+   JSONObject nested=j.optJSONObject(key);
+   if(nested!=null)for(String inner:new String[]{"value","Value","displayValue","currentValue"})
+    if(nested.has(inner)&&!nested.isNull(inner))return nested.opt(inner);
+  }
+  return null;
+ }
+ // Walks a userstats / TitleHub-stats response the way the desktop reader
+ // does: any object with a name and a value is a stat. Name keys cover
+ // statName/statisticName/id (TitleHub) and name/Name (userstats list and
+ // batch); dictionary-shaped stats sections are read too. First match per
+ // normalized name wins, so callers merge sources by priority.
  static void collect(Object node,Map<String,String> values,Map<String,String> types,Map<String,String> originals,int depth){
+  collect(node,values,types,originals,depth,false);
+ }
+ static void collect(Object node,Map<String,String> values,Map<String,String> types,
+                     Map<String,String> originals,int depth,boolean inStats){
   if(depth>12||values.size()>=MAX_STATS)return;
   if(node instanceof JSONObject){
    JSONObject j=(JSONObject)node;
-   String name=j.optString("name",j.optString("Name"));
-   Object value=j.has("value")?j.opt("value"):j.has("Value")?j.opt("Value"):null;
-   if(value==null){
-    JSONObject p=j.optJSONObject("properties");
-    if(p==null)p=j.optJSONObject("Properties");
-    if(p!=null)value=p.has("value")?p.opt("value"):p.opt("Value");
+   String name="";
+   for(String key:new String[]{"statName","statname","statisticName","name","Name","id"}){
+    name=j.optString(key);if(!name.isEmpty())break;
    }
-   if(!name.isEmpty()&&value!=null&&value!=JSONObject.NULL
-    &&!(value instanceof JSONObject)&&!(value instanceof JSONArray)){
-    String key=name.toLowerCase(Locale.ROOT);
-    if(!values.containsKey(key)){
-     String shown=displayValue(value);
-     if(shown!=null){values.put(key,shown);originals.put(key,name);}
-     String type=j.optString("type",j.optString("valueType",j.optString("Type")));
-     if(!type.isEmpty())types.put(key,type);
+   if(!name.isEmpty()){
+    String type=j.optString("type",j.optString("valueType",
+     j.optString("statisticType",j.optString("displayFormat"))));
+    putValue(values,types,originals,name,statValue(j),type);
+   }
+   for(Iterator<String> it=j.keys();it.hasNext();){
+    String key=it.next();Object child=j.opt(key);
+    boolean childInStats=inStats||key.equals("stats")||key.equals("Stats");
+    if(childInStats&&child instanceof JSONObject){
+     JSONObject entries=(JSONObject)child;
+     for(Iterator<String> names=entries.keys();names.hasNext();){
+      String statName=names.next();Object entry=entries.opt(statName);
+      if(statName.equals("title")&&entry instanceof JSONObject){
+       JSONObject inner=(JSONObject)entry;
+       for(Iterator<String> innerNames=inner.keys();innerNames.hasNext();){
+        String innerName=innerNames.next();Object innerEntry=inner.opt(innerName);
+        putValue(values,types,originals,innerName,
+         innerEntry instanceof JSONObject?statValue((JSONObject)innerEntry):innerEntry,
+         innerEntry instanceof JSONObject?((JSONObject)innerEntry).optString("type"):"");
+       }
+      }else{
+       putValue(values,types,originals,statName,
+        entry instanceof JSONObject?statValue((JSONObject)entry):entry,
+        entry instanceof JSONObject?((JSONObject)entry).optString("type"):"");
+      }
+     }
     }
+    collect(child,values,types,originals,depth+1,childInStats);
    }
-   for(Iterator<String> it=j.keys();it.hasNext();)collect(j.opt(it.next()),values,types,originals,depth+1);
   }else if(node instanceof JSONArray){
    JSONArray a=(JSONArray)node;
-   for(int i=0;i<a.length();i++)collect(a.opt(i),values,types,originals,depth+1);
+   for(int i=0;i<a.length();i++)collect(a.opt(i),values,types,originals,depth+1,inStats);
   }
  }
 
@@ -255,6 +312,119 @@ final class Stats {
   }catch(Net.HttpFailure e){
    if(e.status!=404)throw httpPlain(e);
   }
+ }
+
+ // Profile-visible stats and the live service config id from TitleHub
+ // decorations, as the desktop editor reads them. This is the same data
+ // the Xbox profile Stats tab shows; the catalog SCID is a placeholder
+ // for some titles, so the live one wins when Xbox sends it.
+ String titleHubStats(JSONObject account,String title,Map<String,String> values,
+                      Map<String,String> types,Map<String,String> originals)throws Exception{
+  String url="https://titlehub.xboxlive.com/users/xuid("+Core.numeric(account.getString("xuid"))
+   +")/titles/batch/decoration/GamePass,TitleHistory,Achievement,Stats,detail,scid,alternateTitleId,titleRecord";
+  JSONObject body=new JSONObject().put("Pfns",JSONObject.NULL)
+   .put("TitleIds",new JSONArray().put(title));
+  JSONObject root=xbox.call(url,account.getString("authorization"),"2","POST",body);
+  JSONArray titles=root.optJSONArray("titles");
+  if(titles==null)return "";
+  for(int i=0;i<titles.length();i++){
+   JSONObject t=titles.optJSONObject(i);
+   if(t==null)continue;
+   if(!title.equals(t.optString("titleId"))&&!title.equals(t.optString("modernTitleId")))continue;
+   Object stats=t.has("stats")?t.opt("stats"):t.opt("Stats");
+   if(stats!=null&&stats!=JSONObject.NULL)
+    collect(new JSONObject().put("stats",stats),values,types,originals,0);
+   String scid=t.optString("serviceConfigId");
+   if(scid.isEmpty()&&t.opt("scid") instanceof String)scid=t.optString("scid");
+   JSONObject nested=t.optJSONObject("scid");
+   if(scid.isEmpty()&&nested!=null)
+    for(String key:new String[]{"scid","serviceConfigId","serviceConfigID","value","id"}){
+     scid=nested.optString(key);if(!scid.isEmpty())break;
+    }
+   JSONObject detail=t.optJSONObject("detail");
+   if(scid.isEmpty()&&detail!=null)
+    for(String key:new String[]{"serviceConfigId","serviceConfigID","scid"}){
+     scid=detail.optString(key);if(!scid.isEmpty())break;
+    }
+   try{return scid.isEmpty()?"":Core.uuid(scid);}catch(Exception e){return "";}
+  }
+  return "";
+ }
+
+ // Current values by title id and stat name through the userstats batch
+ // endpoint, the desktop editor's read path. This bypasses the service
+ // config id entirely, so it still answers when the catalog SCID is a
+ // placeholder.
+ void batchStats(JSONObject account,String title,Collection<String> names,
+                 Map<String,String> values,Map<String,String> types,Map<String,String> originals)throws Exception{
+  JSONArray wanted=new JSONArray();
+  Set<String> seen=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+  for(String name:names)
+   if(name!=null&&!name.isEmpty()&&name.length()<=256&&seen.add(name)&&wanted.length()<200)
+    wanted.put(new JSONObject().put("Name",name).put("TitleId",Long.parseLong(title)));
+  if(wanted.length()==0)return;
+  JSONObject body=new JSONObject().put("ArrangeByField","xuid")
+   .put("Xuids",new JSONArray().put(account.getString("xuid"))).put("Stats",wanted);
+  try{
+   JSONObject root=xbox.call("https://userstats.xboxlive.com/batch",
+    account.getString("authorization"),"2","POST",body);
+   collect(root,values,types,originals,0);
+  }catch(Net.HttpFailure e){
+   if(e.status!=404)throw httpPlain(e);
+  }
+ }
+
+ // Current values from every read source, merged by priority: userstats
+ // list under the live SCID, userstats batch, then TitleHub profile
+ // stats. Returns the resolved SCID. Throws only when every source
+ // failed and nothing was returned.
+ String discoverAll(JSONObject account,String title,String catalogScid,Collection<String> names,
+                    Map<String,String> values,Map<String,String> types,Map<String,String> originals)throws Exception{
+  Map<String,String> hubValues=new LinkedHashMap<>(),hubTypes=new HashMap<>(),hubOriginals=new HashMap<>();
+  String liveScid="";int attempted=0,succeeded=0;Exception failure=null;
+  attempted++;
+  try{liveScid=titleHubStats(account,title,hubValues,hubTypes,hubOriginals);succeeded++;}
+  catch(Exception e){failure=e;}
+  String scid=!liveScid.isEmpty()?liveScid:catalogScid;
+  if(!scid.isEmpty()){
+   attempted++;
+   try{
+    discover(account,scid,values,types,originals);succeeded++;
+    if(values.isEmpty()&&!catalogScid.isEmpty()&&!catalogScid.equalsIgnoreCase(scid)){
+     try{discover(account,catalogScid,values,types,originals);}catch(Exception ignored){}
+    }
+   }catch(Exception e){failure=e;}
+  }
+  attempted++;
+  try{batchStats(account,title,names,values,types,originals);succeeded++;}
+  catch(Exception e){failure=e;}
+  for(Map.Entry<String,String> e:hubValues.entrySet())
+   if(!values.containsKey(e.getKey())){
+    values.put(e.getKey(),e.getValue());
+    if(hubOriginals.containsKey(e.getKey()))originals.put(e.getKey(),hubOriginals.get(e.getKey()));
+    if(hubTypes.containsKey(e.getKey()))types.put(e.getKey(),hubTypes.get(e.getKey()));
+   }
+  // discover/batch swallow 404 as empty success, so only throw when
+  // every attempted source failed and nothing came back.
+  if(values.isEmpty()&&failure!=null&&succeeded==0)throw failure;
+  return scid;
+ }
+
+ // Current value for a definition: catalog name, event name and profile
+ // display name, all normalized.
+ static String currentFor(String name,JSONObject definition,Map<String,String> values){
+  String value=values.get(normalizedKey(name));
+  if(value!=null)return value;
+  if(definition!=null){
+   String event=eventName(definition);
+   if(!event.isEmpty()){
+    value=values.get(normalizedKey(event));
+    if(value!=null)return value;
+   }
+   value=values.get(displayKey(definition.optString("DisplayName")));
+   if(value!=null)return value;
+  }
+  return null;
  }
 
  static String suggested(JSONObject definition){
@@ -280,11 +450,20 @@ final class Stats {
   if(entry==null)return new JSONObject().put("supported",false).put("title",title);
   JSONObject stats=statsBlock(bundle(title,entry));
   if(stats==null)return new JSONObject().put("supported",false).put("title",title);
-  String scid=scid(stats),mode=mode(stats);
+  String catalogScid=scid(stats),mode=mode(stats);
   JSONObject definitions=definitions(stats);
+  List<String> definitionNames=new ArrayList<>();
+  for(Iterator<String> it=definitions.keys();it.hasNext();){
+   String name=it.next();
+   if(!mode.equals("event")||hasRequests(definitions.optJSONObject(name))){
+    definitionNames.add(name);
+    String event=eventName(definitions.optJSONObject(name));
+    if(!event.isEmpty())definitionNames.add(event);
+   }
+  }
   Map<String,String> values=new LinkedHashMap<>(),types=new HashMap<>(),originals=new HashMap<>();
-  String error="";
-  try{discover(account,scid,values,types,originals);}
+  String error="",scid=catalogScid;
+  try{scid=discoverAll(account,title,catalogScid,definitionNames,values,types,originals);}
   catch(Exception e){error=e.getMessage();}
   JSONArray rows=new JSONArray();
   if(mode.equals("event")){
@@ -296,52 +475,54 @@ final class Stats {
    Collections.sort(names,String.CASE_INSENSITIVE_ORDER);
    for(String name:names){
     JSONObject d=definitions.getJSONObject(name);
-    String current=values.get(name.toLowerCase(Locale.ROOT));
-    if(current==null){
-     String event=eventName(d);
-     int shared=0;
-     for(String other:names)if(eventName(definitions.getJSONObject(other)).equalsIgnoreCase(event))shared++;
-     if(!event.isEmpty()&&shared==1)current=values.get(event.toLowerCase(Locale.ROOT));
-    }
-    rows.put(row(name,d.optString("DisplayName"),d.optString("Type"),current,suggested(d),true));
+    rows.put(row(name,d.optString("DisplayName"),d.optString("Type"),
+     currentFor(name,d,values),suggested(d),true));
    }
    if(rows.length()==0)return new JSONObject().put("supported",false).put("title",title);
   }else{
-   Map<String,String> discovered=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-   for(Map.Entry<String,String> e:values.entrySet())discovered.put(e.getKey(),e.getValue());
    Set<String> seen=new HashSet<>();
-   for(Map.Entry<String,String> e:discovered.entrySet()){
-    String name=originals.containsKey(e.getKey())?originals.get(e.getKey()):originalName(e.getKey(),definitions);
-    seen.add(name.toLowerCase(Locale.ROOT));
+   // Catalog definitions first, matched against every source.
+   List<String> names=new ArrayList<>();
+   for(Iterator<String> it=definitions.keys();it.hasNext();)names.add(it.next());
+   Collections.sort(names,String.CASE_INSENSITIVE_ORDER);
+   for(String name:names){
     JSONObject d=definitions.optJSONObject(name);
-    String type=d!=null&&!d.optString("Type").isEmpty()?d.optString("Type"):types.get(e.getKey());
-    rows.put(row(name,d==null?"":d.optString("DisplayName"),type,e.getValue(),suggested(d),!scid.isEmpty()));
+    String current=currentFor(name,d,values);
+    seen.add(normalizedKey(name));
+    if(d!=null)seen.add(displayKey(d.optString("DisplayName")));
+    String type=d!=null&&!d.optString("Type").isEmpty()?d.optString("Type")
+     :types.get(normalizedKey(name));
+    rows.put(row(name,d==null?"":d.optString("DisplayName"),type,current,suggested(d),!scid.isEmpty()));
    }
-   List<String> extra=new ArrayList<>();
-   for(Iterator<String> it=definitions.keys();it.hasNext();){
-    String name=it.next();
-    if(!seen.contains(name.toLowerCase(Locale.ROOT)))extra.add(name);
-   }
-   Collections.sort(extra,String.CASE_INSENSITIVE_ORDER);
-   for(String name:extra){
-    JSONObject d=definitions.optJSONObject(name);
-    rows.put(row(name,d==null?"":d.optString("DisplayName"),d==null?"":d.optString("Type"),null,suggested(d),!scid.isEmpty()));
+   // Then anything else Xbox returned that the catalog does not list.
+   List<String> extra=new ArrayList<>(values.keySet());
+   Collections.sort(extra);
+   for(String key:extra){
+    if(seen.contains(key))continue;
+    String name=originals.containsKey(key)?originals.get(key):key;
+    rows.put(row(name,"",types.get(key),values.get(key),"",!scid.isEmpty()));
    }
    if(rows.length()==0&&error.isEmpty())
     error=scid.isEmpty()?"No writable stats were found for this game.":"No stats were found for this game yet.";
   }
+  int matched=0;
+  for(int i=0;i<rows.length();i++)
+   if(!rows.getJSONObject(i).isNull("current"))matched++;
+  String diagnostics="Stats refresh: returned "+values.size()+" values, matched "
+   +matched+" of "+rows.length()+" rows for Title "+title+".";
   JSONObject out=new JSONObject().put("supported",true).put("title",title)
-   .put("mode",mode).put("stats",rows).put("error",error);
+   .put("mode",mode).put("stats",rows).put("error",error)
+   .put("diagnostics",diagnostics);
   return out;
  }
 
- // userstats names are matched case-insensitively; keep the catalog spelling.
- static String originalName(String lower,JSONObject definitions){
+ // userstats names are matched normalized; keep the catalog spelling.
+ static String originalName(String key,JSONObject definitions){
   for(Iterator<String> it=definitions.keys();it.hasNext();){
    String name=it.next();
-   if(name.toLowerCase(Locale.ROOT).equals(lower))return name;
+   if(normalizedKey(name).equals(key))return name;
   }
-  return lower;
+  return key;
  }
 
  static String eventName(JSONObject definition){
@@ -436,7 +617,7 @@ final class Stats {
   if(account==null){if(!create)return null;account=new JSONObject();store.put(xuid,account);}
   JSONObject byTitle=account.optJSONObject(title);
   if(byTitle==null){if(!create)return null;byTitle=new JSONObject();account.put(title,byTitle);}
-  String key=name.toLowerCase(Locale.ROOT);
+  String key=normalizedKey(name);
   JSONObject entry=byTitle.optJSONObject(key);
   if(entry==null&&create){entry=new JSONObject().put("name",name);byTitle.put(key,entry);}
   return entry;
@@ -634,7 +815,7 @@ final class Stats {
    JSONObject root=xbox.call(singleUrl(account,scid,name),account.getString("authorization"),"2","GET",null);
    Map<String,String> values=new LinkedHashMap<>(),types=new HashMap<>(),originals=new HashMap<>();
    collect(root,values,types,originals,0);
-   String current=values.get(name.toLowerCase(Locale.ROOT));
+   String current=values.get(normalizedKey(name));
    if(current==null&&values.size()==1)current=values.values().iterator().next();
    JSONObject out=new JSONObject().put("revision",extractRevision(root,0));
    out.put("current",current==null?JSONObject.NULL:current);
@@ -651,13 +832,19 @@ final class Stats {
   JSONObject stats=statsBlock(bundle(title,entry));
   if(stats==null||!mode(stats).equals("title"))throw plain("Stats are not supported for this game.");
   String scid=scid(stats);
+  // Catalog SCID can be a placeholder; prefer the live TitleHub one.
+  try{
+   Map<String,String> v=new LinkedHashMap<>(),t=new HashMap<>(),o=new HashMap<>();
+   String live=titleHubStats(account,title,v,t,o);
+   if(!live.isEmpty())scid=live;
+  }catch(Exception ignored){}
   if(scid.isEmpty())throw plain("No writable stats were found for this game.");
   if(name==null||name.isEmpty()||name.length()>256)throw plain("That stat cannot be edited. Reload stats, then retry.");
   JSONObject definitions=definitions(stats);
   JSONObject definition=definitions.optJSONObject(name);
   Map<String,String> values=new LinkedHashMap<>(),types=new HashMap<>(),originals=new HashMap<>();
   discover(account,scid,values,types,originals);
-  String key=name.toLowerCase(Locale.ROOT);
+  String key=normalizedKey(name);
   if(definition==null&&!values.containsKey(key))
    throw plain("That stat cannot be edited. Reload stats, then retry.");
   String type=definition!=null&&!definition.optString("Type").isEmpty()

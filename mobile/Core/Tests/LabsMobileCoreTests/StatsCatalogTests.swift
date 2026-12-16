@@ -131,6 +131,28 @@ final class StatsCatalogTests: XCTestCase {
         XCTAssertEqual(read.revision, 41)
     }
 
+    func testRealShapedSourcesMatchGtaStats() throws {
+        // Batch endpoint shape (statListsCollection), TitleHub profile
+        // stats shape (statName/displayValue + display labels), and the
+        // dictionary-shaped section, against GTA catalog definitions.
+        let batch = Data(#"{"statListsCollection":[{"xuid":"123","stats":[{"name":"HighestRankMP","scid":"00000000-0000-0000-0000-000069ff73ad","titleId":1778348973,"type":"Integer","value":120},{"name":"MPPLYTOTALEVC","titleId":1778348973,"type":"String","value":"390152196"}]}]}"#.utf8)
+        let hub = Data(#"{"titles":[{"titleId":"1778348973","scid":{"scid":"11111111-2222-3333-4444-555555555555"},"stats":[{"statName":"Arch Enemy In GTA Online","displayValue":"ST4NCEH4RRY"},{"statisticName":"Playing Time In GTA Online","currentValue":"21d 13h 52m 56"}]}]}"#.utf8)
+        let dict = Data(#"{"stats":{"title":{"ARCHENEMY":{"value":"ST4NCEH4RRY"},"STARSATTAINED":0}}}"#.utf8)
+        let batchValues = try StatsCatalog.parseUserStats(batch)
+        let hubParsed = try StatsCatalog.parseTitleHubStats(hub, titleId: "1778348973")
+        XCTAssertEqual(hubParsed.serviceConfigId, "11111111-2222-3333-4444-555555555555")
+        let all = batchValues + hubParsed.values + (try StatsCatalog.parseUserStats(dict))
+        func definition(_ name: String, _ display: String) -> StatDefinition {
+            StatDefinition(name: name, displayName: display, type: .unknown)
+        }
+        XCTAssertEqual(StatsCatalog.currentValue(for: definition("HighestRankMP", "Character Rank In GTA Online [Rank]"), in: all), "120")
+        XCTAssertEqual(StatsCatalog.currentValue(for: definition("MPPLYTOTALEVC", "Total Cash Earned In GTA Online [Value]"), in: all), "390152196")
+        XCTAssertEqual(StatsCatalog.currentValue(for: definition("ARCHENEMY", "Arch Enemy In GTA Online [Value]"), in: all), "ST4NCEH4RRY")
+        XCTAssertEqual(StatsCatalog.currentValue(for: definition("MPPLAYINGTIME", "Playing Time In GTA Online [Value]"), in: all), "21d 13h 52m 56")
+        XCTAssertEqual(StatsCatalog.currentValue(for: definition("STARSATTAINED", "Stars Attained In GTA V [Value]"), in: all), "0")
+        XCTAssertNil(StatsCatalog.currentValue(for: definition("TOTALCASHEARNED", "Total Cash Earned In GTA V [Value]"), in: all))
+    }
+
     func testSubmittedValuePendingUntilXboxConfirms() {
         let definition = StatDefinition(name: "CollectionBookProgress", displayName: "Collection Book Progress", type: .integer)
         var row = StatEditorRow(titleId: "267695549", definition: definition, currentValue: nil, mode: .event,

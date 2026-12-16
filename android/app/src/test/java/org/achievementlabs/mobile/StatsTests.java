@@ -94,6 +94,20 @@ public class StatsTests {
    xboxCalls.add(method+" "+version+" "+url);
    if(userStatsStatus!=200&&url.endsWith("/stats"))
     throw new Net.HttpFailure(userStatsStatus,"HTTP "+userStatsStatus);
+   if(url.contains("titlehub.xboxlive.com")){
+    if(body!=null&&body.optJSONArray("TitleIds")!=null
+     &&!"7".equals(body.getJSONArray("TitleIds").optString(0)))
+     return new JSONObject().put("titles",new JSONArray());
+    return new JSONObject().put("titles",new JSONArray().put(new JSONObject()
+     .put("titleId","7").put("scid",new JSONObject().put("scid",SCID7))
+     .put("stats",new JSONArray()
+      .put(new JSONObject().put("statName","Total Gold").put("displayValue","9"))
+      .put(new JSONObject().put("statisticName","Name").put("currentValue","hub-name")))));}
+
+   if(url.equals("https://userstats.xboxlive.com/batch"))
+    return new JSONObject().put("statListsCollection",new JSONArray().put(new JSONObject()
+     .put("xuid","123").put("stats",new JSONArray()
+      .put(new JSONObject().put("name","AddGold").put("titleId",7).put("value",5)))));
    if(url.contains("/scids/"+SCID7+"/stats"))
     return new JSONObject().put("stats",new JSONArray()
      .put(new JSONObject().put("name","AddGold").put("value",5)));
@@ -148,24 +162,42 @@ public class StatsTests {
   catch(Exception expected){assertEquals("Enter a whole number.",expected.getMessage());}
  }
 
+ @Test public void collectMatchesRealShapedSources()throws Exception{
+  // GTA-shaped: batch names, TitleHub display labels, dictionary section.
+  Map<String,String> values=new LinkedHashMap<>(),types=new HashMap<>(),originals=new HashMap<>();
+  Stats.collect(new JSONObject("{\"statListsCollection\":[{\"stats\":[{\"name\":\"HighestRankMP\",\"value\":120},{\"name\":\"MPPLYTOTALEVC\",\"value\":\"390152196\"}]}]}"),values,types,originals,0);
+  Stats.collect(new JSONObject("{\"stats\":[{\"statName\":\"Arch Enemy In GTA Online\",\"displayValue\":\"ST4NCEH4RRY\"}]}"),values,types,originals,0);
+  Stats.collect(new JSONObject("{\"stats\":{\"title\":{\"STARSATTAINED\":{\"value\":0}}}}"),values,types,originals,0);
+  JSONObject rank=new JSONObject().put("DisplayName","Character Rank In GTA Online [Rank]");
+  JSONObject arch=new JSONObject().put("DisplayName","Arch Enemy In GTA Online [Value]");
+  assertEquals("120",Stats.currentFor("HighestRankMP",rank,values));
+  assertEquals("390152196",Stats.currentFor("MPPLYTOTALEVC",null,values));
+  assertEquals("ST4NCEH4RRY",Stats.currentFor("ARCHENEMY",arch,values));
+  assertEquals("0",Stats.currentFor("STARSATTAINED",null,values));
+  assertNull(Stats.currentFor("TOTALCASHEARNED",null,values));
+ }
+
  @Test public void userStatsList404IsEmptyAndOtherErrorsSurface()throws Exception{
   publish(2);Stats stats=stats();
-  // No userstats record for the title: rows load with no current value.
+  // No SCID userstats record: not an error, and batch/TitleHub values
+  // still fill current values.
   userStatsStatus=404;
   JSONObject loaded=stats.load(account,"7",false);
   assertTrue(loaded.getBoolean("supported"));
   assertEquals("",loaded.getString("error"));
-  assertTrue(loaded.getJSONArray("stats").getJSONObject(0).isNull("current"));
+  assertEquals("5",loaded.getJSONArray("stats").getJSONObject(0).getString("current"));
   JSONObject title=stats.load(account,"8",false);
   assertTrue(title.getBoolean("supported"));
   assertEquals(0,title.getJSONArray("stats").length());
-  // Other failures surface short, rows still load for event stats.
+  // A failing SCID list no longer blanks current values: batch and
+  // TitleHub sources still answer, and no error surfaces.
   userStatsStatus=500;
   JSONObject failed=stats.load(account,"7",false);
   assertTrue(failed.getBoolean("supported"));
   assertTrue(failed.getJSONArray("stats").length()>0);
-  assertTrue(failed.getString("error").contains("did not accept"));
-  assertFalse(failed.getString("error").contains("500"));
+  assertEquals("",failed.getString("error"));
+  assertEquals("5",failed.getJSONArray("stats").getJSONObject(0).getString("current"));
+  assertTrue(failed.getString("diagnostics").contains("matched"));
  }
 
  @Test public void titleStatsDiscoverWriteAndReadBack()throws Exception{

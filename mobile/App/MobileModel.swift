@@ -117,10 +117,13 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var statsWriting = false
     @Published var statsStatus = ""
     @Published var statsDiagnostics = ""
+    @Published var playtimeDiagnostics = ""
     /// Locally persisted stat submissions (pending values + last write
     /// outcome for Diagnostics), keyed by account, title and stat.
     private var statSubmissions = StatSubmissionStore()
     private var statsBundle: StatsTitleBundle?
+    /// Live SCID from TitleHub when it differs from the catalog one.
+    private var statsServiceConfigId: String?
     private var statsManifest: StatsManifest?
     private var statsManifestChecked = Date.distantPast
     private var statsLoadToken = UUID()
@@ -181,7 +184,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             do { try catalogue?.loadCache(directory.appendingPathComponent("synced-events.json")); eventSyncStatus = "Imported event packs loaded alongside the signed catalog." }
             catch { eventSyncStatus = "Imported event pack cache could not be validated and was ignored." }
         }
-        loadStatSubmissions()
+        loadStatSubmissions(); seedPendingFromLastWrite()
         selectedTab = account == nil ? 4 : ([0,1,2,3,4,5].contains(launchPage) ? (launchPage == 2 ? 1 : launchPage) : 4)
         #if DEBUG
         if let argument = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--ui-preview=") }) { configurePreview(String(argument.dropFirst("--ui-preview=".count))) }
@@ -1012,6 +1015,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         lines.append("")
         lines.append("Catalog: \(eventSyncStatus)")
         if !statsDiagnostics.isEmpty { lines.append("Stats: " + statsDiagnostics) }
+        if !playtimeDiagnostics.isEmpty { lines.append("Playtime: " + playtimeDiagnostics) }
         if let write = statSubmissions.lastWrite, write.xuid == account?.xuid {
             let name = write.displayName == write.name ? write.name : write.displayName + " (" + write.name + ")"
             lines.append("Stats write: \(name) = \(write.value) · \(write.status) · Title \(write.titleId) · " + write.at.formatted(date:.abbreviated,time:.standard))
@@ -1043,8 +1047,15 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         guard account != nil, JSON.numeric(title) else { return }
         if !force, playedHours[title] != nil { return }
         let version = generation
-        do { if let minutes = try await readWithAccount({ try await api.playedMinutes(title,account:$0) }), version == generation, !Task.isCancelled { playedHours[title] = minutes / 60 } }
-        catch { /* Missing playtime is displayed as unavailable, never zero. */ }
+        do {
+            let minutes = try await readWithAccount { try await api.playedMinutes(title,account:$0) }
+            guard version == generation, !Task.isCancelled else { return }
+            if let minutes { playedHours[title] = minutes / 60; playtimeDiagnostics = "MinutesPlayed \(Int(minutes.rounded())) for Title \(title)." }
+            else { playtimeDiagnostics = "Xbox returned no MinutesPlayed for Title \(title); Time played not confirmed." }
+        } catch {
+            guard version == generation else { return }
+            playtimeDiagnostics = "MinutesPlayed fetch failed for Title \(title). " + error.localizedDescription
+        }
     }
     func buildTimingQueue() async {
         guard let account, !busy, !running, JSON.numeric(queueTitle) else { return }
@@ -1112,7 +1123,19 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         statSubmissions = saved
     }
     private func saveStatSubmissions() {
+        try? FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
         try? JSONEncoder().encode(statSubmissions).write(to:statSubmissionsURL,options:[.atomic,.completeFileProtection])
+    }
+    /// A submitted write recorded for Diagnostics must also surface as a
+    /// pending row value, even if the pending entry was lost or the write
+    /// predates pending storage. Seed it from the last-write record.
+    private func seedPendingFromLastWrite() {
+        guard let write = statSubmissions.lastWrite, write.status.hasPrefix("submitted") else { return }
+        let key = pendingStatKey(xuid:write.xuid,titleId:write.titleId,name:write.name)
+        if statSubmissions.pending[key] == nil {
+            statSubmissions.pending[key] = PendingStatSubmission(value:write.value,submittedAt:write.at)
+            saveStatSubmissions()
+        }
     }
     private func pendingStatKey(xuid: String, titleId: String, name: String) -> String {
         xuid + "|" + titleId + "|" + name.lowercased()
@@ -1207,12 +1230,57 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         try? data.write(to: file, options: .atomic)
         return bundle
     }
+    /// Current values from every read source the desktop editor uses,
+    /// merged by priority: userstats list under the live SCID, userstats
+    /// batch by title id and stat name, then TitleHub profile stats.
+    /// The catalog SCID is a placeholder for some titles, so any single
+    /// source can legitimately return nothing while another has values.
+    /// Throws only when every source failed.
+    private func discoverStatValues(bundle: StatsTitleBundle, titleId: String) async throws
+        -> (values: [UserStatValue], serviceConfigId: String?) {
+        let definitions = bundle.writeMode == .event ? bundle.eventStats : bundle.stats
+        var names = definitions.map(\.name)
+        names += definitions.compactMap(\.eventName)
+        var hubValues: [UserStatValue] = []
+        var liveScid: String?
+        var failures: [Error] = []; var attempted = 0
+        attempted += 1
+        do {
+            let hub = try await readWithAccount { try await api.titleHubStats(titleId: titleId, account: $0) }
+            hubValues = hub.values; liveScid = hub.serviceConfigId
+        } catch { failures.append(error) }
+        let scid = liveScid ?? bundle.serviceConfigId
+        var listValues: [UserStatValue] = []
+        if let scid {
+            attempted += 1
+            do { listValues = try await readWithAccount { try await api.userStats(scid: scid, account: $0) } }
+            catch { failures.append(error) }
+            // A placeholder catalog SCID reads empty; if the live one was
+            // not resolved above, the batch and TitleHub sources below
+            // still cover current values.
+            if listValues.isEmpty, let catalogScid = bundle.serviceConfigId,
+               catalogScid.caseInsensitiveCompare(scid) != .orderedSame {
+                listValues = (try? await readWithAccount { try await api.userStats(scid: catalogScid, account: $0) }) ?? []
+            }
+        }
+        var batchValues: [UserStatValue] = []
+        attempted += 1
+        do { batchValues = try await readWithAccount { try await api.userStatsBatch(titleId: titleId, names: names, account: $0) } }
+        catch { failures.append(error) }
+        var merged: [UserStatValue] = []
+        var seen = Set<String>()
+        for value in listValues + batchValues + hubValues {
+            if seen.insert(StatsCatalog.normalizedStatKey(value.name)).inserted { merged.append(value) }
+        }
+        if merged.isEmpty, failures.count >= attempted, let first = failures.first { throw first }
+        return (merged, scid)
+    }
     /// Loads editable stats for the Game Session title. Unsupported titles
     /// and catalog failures leave no rows, so the section stays hidden; the
     /// reason is kept for Settings, then Diagnostics.
     func loadStats(_ game: Game) async {
         guard let account, JSON.numeric(game.id), !statsWriting else { return }
-        if statsTitleID == game.id, statsBundle != nil { return }
+        if statsTitleID == game.id, statsBundle != nil { seedPendingFromLastWrite(); applyPendingStatSubmissions(to:&statsRows,xuid:account.xuid); return }
         let token = UUID(); statsLoadToken = token; let version = generation
         statsLoading = true; statsStatus = ""
         defer { if statsLoadToken == token { statsLoading = false } }
@@ -1231,22 +1299,22 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 return
             }
             var discovered: [UserStatValue] = []
+            var resolvedScid = bundle.serviceConfigId
             var discoveryError: Error?
-            if let scid = bundle.serviceConfigId {
-                do { discovered = try await readWithAccount { try await api.userStats(scid: scid, account: $0) } }
-                catch { discoveryError = error }
-                guard current() else { return }
-            }
-            let values = Dictionary(discovered.map { ($0.name.lowercased(), $0.value) }, uniquingKeysWith: { first, _ in first })
+            do {
+                let found = try await discoverStatValues(bundle: bundle, titleId: game.id)
+                discovered = found.values; resolvedScid = found.serviceConfigId ?? resolvedScid
+            } catch { discoveryError = error }
+            guard current() else { return }
             var rows: [StatEditorRow]
             if mode == .event {
-                rows = bundle.eventStats.map { StatEditorRow(titleId: game.id, definition: $0, currentValue: values[$0.name.lowercased()], mode: .event, serviceConfigId: bundle.serviceConfigId) }
+                rows = bundle.eventStats.map { StatEditorRow(titleId: game.id, definition: $0, currentValue: StatsCatalog.currentValue(for: $0, in: discovered), mode: .event, serviceConfigId: resolvedScid) }
             } else {
-                rows = bundle.stats.map { StatEditorRow(titleId: game.id, definition: $0, currentValue: values[$0.name.lowercased()], mode: .title, serviceConfigId: bundle.serviceConfigId) }
-                let known = Set(rows.map { $0.definition.name.lowercased() })
-                for stat in discovered where !known.contains(stat.name.lowercased()) {
+                rows = bundle.stats.map { StatEditorRow(titleId: game.id, definition: $0, currentValue: StatsCatalog.currentValue(for: $0, in: discovered), mode: .title, serviceConfigId: resolvedScid) }
+                let known = Set(rows.map { StatsCatalog.normalizedStatKey($0.definition.name) })
+                for stat in discovered where !known.contains(StatsCatalog.normalizedStatKey(stat.name)) {
                     let definition = StatDefinition(name: stat.name, displayName: stat.name, type: StatValueType(raw: stat.type) == .unknown ? StatValueType.inferred(fromCurrent: stat.value) : StatValueType(raw: stat.type))
-                    rows.append(StatEditorRow(titleId: game.id, definition: definition, currentValue: stat.value, mode: .title, serviceConfigId: bundle.serviceConfigId))
+                    rows.append(StatEditorRow(titleId: game.id, definition: definition, currentValue: stat.value, mode: .title, serviceConfigId: resolvedScid))
                 }
                 rows.sort { $0.definition.displayName.localizedStandardCompare($1.definition.displayName) == .orderedAscending }
             }
@@ -1256,10 +1324,12 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 return
             }
             applyPendingStatSubmissions(to:&rows,xuid:account.xuid)
-            statsBundle = bundle; statsRows = rows; statsTitleID = game.id
+            statsBundle = bundle; statsServiceConfigId = resolvedScid; statsRows = rows; statsTitleID = game.id
+            let matched = rows.filter { $0.currentValue != nil }.count
+            statsDiagnostics = "Stats refresh: returned \(discovered.count) values, matched \(matched) of \(rows.count) rows for Title \(game.id)."
             if let discoveryError {
                 rememberTransport(discoveryError)
-                statsDiagnostics = "Current stat values could not be read for \(game.name). " + discoveryError.localizedDescription
+                statsDiagnostics += " Current values could not be read. " + discoveryError.localizedDescription
                 statsStatus = "Current values could not be read. Details are in Settings, then Diagnostics."
             }
         } catch {
@@ -1269,31 +1339,37 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             statsDiagnostics = "Stats catalog load failed for \(game.name). " + error.localizedDescription
         }
     }
-    /// Re-reads current values from userstats for the loaded title.
+    /// Re-reads current values for the loaded title from all sources.
     func refreshStats() async {
-        guard let account, !statsLoading, !statsWriting, let bundle = statsBundle, let scid = bundle.serviceConfigId else { return }
+        guard let account, !statsLoading, !statsWriting, let bundle = statsBundle else { return }
         let token = UUID(); statsLoadToken = token; let version = generation; let title = statsTitleID
         statsLoading = true; defer { if statsLoadToken == token { statsLoading = false } }
         do {
-            let discovered = try await readWithAccount { try await api.userStats(scid: scid, account: $0) }
+            let found = try await discoverStatValues(bundle: bundle, titleId: title)
             guard statsLoadToken == token, version == generation, statsTitleID == title else { return }
-            let values = Dictionary(discovered.map { ($0.name.lowercased(), $0.value) }, uniquingKeysWith: { first, _ in first })
+            let discovered = found.values
+            if let scid = found.serviceConfigId { statsServiceConfigId = scid }
             for index in statsRows.indices {
-                if let value = values[statsRows[index].definition.name.lowercased()] { statsRows[index].currentValue = value }
+                if let value = StatsCatalog.currentValue(for: statsRows[index].definition, in: discovered) {
+                    statsRows[index].currentValue = value
+                }
             }
             if bundle.writeMode == .title {
-                let known = Set(statsRows.map { $0.definition.name.lowercased() })
-                for stat in discovered where !known.contains(stat.name.lowercased()) {
+                let known = Set(statsRows.map { StatsCatalog.normalizedStatKey($0.definition.name) })
+                for stat in discovered where !known.contains(StatsCatalog.normalizedStatKey(stat.name)) {
                     let definition = StatDefinition(name: stat.name, displayName: stat.name, type: StatValueType(raw: stat.type) == .unknown ? StatValueType.inferred(fromCurrent: stat.value) : StatValueType(raw: stat.type))
-                    statsRows.append(StatEditorRow(titleId: title, definition: definition, currentValue: stat.value, mode: .title, serviceConfigId: scid))
+                    statsRows.append(StatEditorRow(titleId: title, definition: definition, currentValue: stat.value, mode: .title, serviceConfigId: statsServiceConfigId))
                 }
                 statsRows.sort { $0.definition.displayName.localizedStandardCompare($1.definition.displayName) == .orderedAscending }
             }
             applyPendingStatSubmissions(to:&statsRows,xuid:account.xuid)
+            let matched = statsRows.filter { $0.currentValue != nil }.count
+            statsDiagnostics = "Stats refresh: returned \(discovered.count) values, matched \(matched) of \(statsRows.count) rows for Title \(title)."
             statsStatus = statsRows.contains { $0.pendingSubmittedValue != nil }
                 ? "Values refreshed. Submitted value not confirmed by Xbox yet." : "Values refreshed."
         } catch {
             guard statsLoadToken == token, version == generation else { return }
+            seedPendingFromLastWrite(); applyPendingStatSubmissions(to:&statsRows,xuid:account.xuid)
             rememberTransport(error)
             statsDiagnostics = "Stat values could not be refreshed. " + error.localizedDescription
             statsStatus = "Values could not be refreshed. Details are in Settings, then Diagnostics."

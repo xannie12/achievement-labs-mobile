@@ -8,7 +8,7 @@ final class SessionEngine extends ContextWrapper {
  final ExecutorService work=Executors.newSingleThreadExecutor(),sessions=Executors.newFixedThreadPool(2);
  volatile boolean foreground,backgroundReady,queueRunning,spoofRunning,preview;volatile long nextAt,spoofStarted,queueStarted;
  volatile String nextQueueName="",nextQueueGame="";
- volatile String eventTokenProbeStatus="";volatile boolean freshSignInPending;
+ volatile String eventTokenProbeStatus="";volatile String playtimeDiagnostics="";volatile String statsDiagnostics="";volatile boolean freshSignInPending;
  volatile String spoofTitle="",spoofStatus="Not spoofing",notice="Ready";Future<?> queueJob,spoofJob;String previewPage="home";
  final Object stateLock=new Object();final Core.SessionGate queueGate=new Core.SessionGate(),spoofGate=new Core.SessionGate();
  SessionEngine(Context context,boolean previewMode,String startPage){super(context.getApplicationContext());
@@ -218,7 +218,7 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
    case "cancelPC":pending=null;return publicState(true);
    case "achievements":{JSONObject g=lookup(p.getString("title"));JSONArray r=rows(g,auth().getString("xuid"));boolean inLibrary=false;for(int i=0;i<games.length();i++)if(games.getJSONObject(i).getString("titleId").equals(g.getString("titleId")))inLibrary=true;if(!inLibrary)g=TitleSearch.progress(g,r);completion(g,r);return new JSONObject().put("game",g).put("rows",r);}
    case "importBackground":{main.post(()->{MainActivity ui=screen.get();if(ui!=null)ui.backgroundFile();});return new JSONObject();}
-   case "lookup":{JSONObject g=lookup(p.getString("title"));Double minutes=null;try{minutes=Net.minutes(auth(),g.getString("titleId"));}catch(Exception ignored){/* Missing playtime is shown as not confirmed, never zero, and never hides the game. */}return new JSONObject().put("game",g).put("minutes",minutes==null?JSONObject.NULL:minutes).put("hours",minutes==null?JSONObject.NULL:minutes/60.0);}
+   case "lookup":{JSONObject g=lookup(p.getString("title"));Double minutes=null;try{minutes=Net.minutes(auth(),g.getString("titleId"));playtimeDiagnostics=minutes==null?"Xbox returned no MinutesPlayed for Title "+g.getString("titleId")+"; Time played not confirmed.":"MinutesPlayed "+Math.round(minutes)+" for Title "+g.getString("titleId")+".";}catch(Exception e){playtimeDiagnostics="MinutesPlayed fetch failed for Title "+g.getString("titleId")+". "+safe(e);}return new JSONObject().put("game",g).put("minutes",minutes==null?JSONObject.NULL:minutes).put("hours",minutes==null?JSONObject.NULL:minutes/60.0);}
    case "unlock":{if(queueGate.busy())throw new Exception("Pause Auto Unlock before sending selected achievements.");JSONObject g=lookup(p.getString("title"));JSONArray r=rows(g,auth().getString("xuid")),ids=p.getJSONArray("ids");ExecutorService batch=Executors.newFixedThreadPool(3);List<Future<String>> results=new ArrayList<>();Set<String> unique=new HashSet<>();try{for(int i=0;i<ids.length();i++){String id=ids.getString(i);if(!unique.add(id))continue;JSONObject row=selectRow(r,id);results.add(batch.submit(()->{try{send(g,row);return "";}catch(Exception e){return row.optString("name")+": request not confirmed — "+safe(e);}}));}List<String> errors=new ArrayList<>();for(Future<String> result:results){String error=result.get();if(!error.isEmpty())errors.add(error);}notice=errors.isEmpty()?"Sent "+results.size()+" actions together. Refresh to verify progress.":String.join("\n",errors)+"\nRefresh progress before retrying.";}finally{batch.shutdownNow();}return new JSONObject().put("message",notice);}
    case "addWidget":main.post(()->{MainActivity ui=screen.get();if(ui!=null)SessionWidget.pin(ui);});return new JSONObject();
    case "exportQueueQR":case "scanQueueQR":{if(queueGate.busy())throw new Exception("Pause Auto Unlock first.");auth();save();boolean exporting=action.equals("exportQueueQR");java.util.ArrayList<String> frames=exporting?QueueQR.frames(QueueTransfer.export(account.getString("xuid"),savedQueues),account.getString("xuid")):null;main.post(()->{MainActivity ui=screen.get();if(ui!=null)ui.queueQr(exporting,frames);});return new JSONObject();}
@@ -271,6 +271,8 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
     r.append("Catalog revision: ").append(catalogue.revision).append(", ").append(catalogue.ready()).append(" titles with event data\n");
     r.append("Stats catalog revision: ").append(stats==null?0:stats.revision).append("\n");
     r.append(Stats.diagnosticsLines(disk.optJSONObject("statWrites"),a==null?"":a.optString("xuid")));
+    if(!statsDiagnostics.isEmpty())r.append("Stats: ").append(statsDiagnostics).append("\n");
+    if(!playtimeDiagnostics.isEmpty())r.append("Playtime: ").append(playtimeDiagnostics).append("\n");
     r.append("Event token status: ").append(eventTokenProbeStatus.isEmpty()?"No status yet":eventTokenProbeStatus).append("\n");
     r.append("Spoofing: ").append(spoofStatus).append("\n");
     r.append("Queue: ").append(queueRunning?"Running":"Stopped").append(", ").append(queue.length()).append(" items\n");
@@ -289,7 +291,7 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
    case "lfgSearch":{String scid=p.optString("scid");if(scid.trim().isEmpty())scid=Tools.serviceConfigID(auth(),p.getString("title"));JSONObject found=Tools.lfgSearch(auth(),scid);found.put("scid",scid);return found;}
    case "lfgCreate":{String scid=p.optString("scid");if(scid.trim().isEmpty())scid=Tools.serviceConfigID(auth(),p.getString("title"));return Tools.lfgCreate(auth(),scid,p.getString("description"));}
    case "lfgDelete":return Tools.lfgDelete(auth(),p.getJSONObject("post"));
-   case "statsLoad":case "statsRefresh":{JSONObject a=auth();String title=Core.numeric(p.getString("title"));JSONObject loaded=stats.load(a,title,action.equals("statsRefresh"));if(Stats.applyPending(statStore(),a.getString("xuid"),title,loaded))save();return loaded;}
+   case "statsLoad":case "statsRefresh":{JSONObject a=auth();String title=Core.numeric(p.getString("title"));JSONObject loaded=stats.load(a,title,action.equals("statsRefresh"));statsDiagnostics=loaded.optString("diagnostics");if(Stats.applyPending(statStore(),a.getString("xuid"),title,loaded))save();return loaded;}
    case "statsWrite":return writeStat(p);
    default:throw new Exception("Unknown app action.");
   }

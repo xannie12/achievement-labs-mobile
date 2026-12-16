@@ -145,10 +145,14 @@ public struct StatDefinition: Equatable, Identifiable {
     public let payloadField: String?
     public let suggestedValue: String?
     public let requests: [[StatReplacementOp]]
+    /// Event name from the first request, when mapped. userstats sometimes
+    /// keys the current value by event name instead of stat name.
+    public let eventName: String?
     public var id: String { name }
-    public init(name: String, displayName: String, type: StatValueType, payloadField: String? = nil, suggestedValue: String? = nil, requests: [[StatReplacementOp]] = []) {
+    public init(name: String, displayName: String, type: StatValueType, payloadField: String? = nil, suggestedValue: String? = nil, requests: [[StatReplacementOp]] = [], eventName: String? = nil) {
         self.name = name; self.displayName = displayName; self.type = type
         self.payloadField = payloadField; self.suggestedValue = suggestedValue; self.requests = requests
+        self.eventName = eventName
     }
 }
 
@@ -309,13 +313,18 @@ public enum StatsCatalog {
                 .compactMap { entry[$0] as? [String: Any] }.compactMap(operation)
             if !ops.isEmpty { requests = [ops] }
         }
+        let eventName = requestKeys.first
+            .flatMap { entry[$0] as? [String: Any] }
+            .flatMap { $0["EventName"] as? [String: Any] }
+            .flatMap { scalarText($0["Replacement"]) }
         return StatDefinition(
             name: name,
             displayName: display.isEmpty ? name : display,
             type: StatValueType(raw: entry["Type"] as? String),
             payloadField: entry["PayloadField"] as? String,
             suggestedValue: scalarText(entry["SuggestedValue"]),
-            requests: requests)
+            requests: requests,
+            eventName: eventName)
     }
     private static func operation(_ raw: [String: Any]) -> StatReplacementOp? {
         let target = JSON.string(raw["Target"])
@@ -392,29 +401,129 @@ public enum StatsCatalog {
         }
     }
 
-    /// Parses a userstats response. Desktop walks the whole document for
-    /// objects carrying a name and a value, because the exact nesting varies
-    /// by contract; the first value for a name wins.
+    /// Match key for stat names across sources: case, spacing and
+    /// punctuation differ between the catalog (ARCHENEMY, AddGold.Value),
+    /// userstats and TitleHub profile stats (display names), so compare
+    /// letters and digits only.
+    public static func normalizedStatKey(_ name: String) -> String {
+        String(name.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+    }
+    /// Display name without its trailing [Field] tag, as Xbox profile
+    /// surfaces label the stat.
+    public static func displayStatKey(_ displayName: String) -> String {
+        var text = displayName
+        if let open = text.lastIndex(of: "["), text.hasSuffix("]") {
+            text = String(text[..<open])
+        }
+        return normalizedStatKey(text)
+    }
+    /// Current value for a definition from discovered values, trying the
+    /// catalog name, the event name and the profile display name, all
+    /// normalized. First source in `discovered` order wins per key, so
+    /// callers merge sources by priority.
+    public static func currentValue(for definition: StatDefinition, in discovered: [UserStatValue]) -> String? {
+        var keys = [normalizedStatKey(definition.name), displayStatKey(definition.displayName)]
+        if let eventName = definition.eventName { keys.append(normalizedStatKey(eventName)) }
+        let wanted = Set(keys.filter { !$0.isEmpty })
+        return discovered.first { wanted.contains(normalizedStatKey($0.name)) }?.value
+    }
+
+    /// Parses a userstats / TitleHub-stats response. Desktop walks the
+    /// whole document for objects carrying a name and a value, because the
+    /// exact nesting varies by contract; the first value for a name wins.
+    /// Name keys cover statName/statisticName/id (TitleHub profile stats)
+    /// as well as name/Name (userstats list and batch); value keys cover
+    /// display/current/number/string variants and properties.value.
+    /// Dictionary-shaped stats sections ({"stats":{"ARCHENEMY":120}} or
+    /// {"stats":{"title":{"ARCHENEMY":{"value":120}}}}) are read too.
     public static func parseUserStats(_ data: Data) throws -> [UserStatValue] {
         let root = try JSONSerialization.jsonObject(with: data)
         var seen = Set<String>()
         var results: [UserStatValue] = []
-        func walk(_ value: Any) {
-            if let object = value as? [String: Any] {
-                let name = JSON.string(object["name"] ?? object["Name"])
-                let raw = object["value"] ?? object["Value"]
-                    ?? (object["properties"] as? [String: Any])?["value"]
-                    ?? (object["Properties"] as? [String: Any])?["value"]
-                if !name.isEmpty, let text = scalarText(raw), seen.insert(name.lowercased()).inserted {
-                    results.append(UserStatValue(name: name, value: text, type: (object["type"] as? String) ?? (object["valueType"] as? String)))
+        func add(name: String, raw: Any?, type: String?) {
+            guard !name.isEmpty, name.count <= 256, let text = scalarText(raw),
+                  seen.insert(normalizedStatKey(name)).inserted else { return }
+            results.append(UserStatValue(name: name, value: text, type: type))
+        }
+        func value(of object: [String: Any]) -> Any? {
+            for key in ["value", "Value", "displayValue", "currentValue", "numberValue", "stringValue"] {
+                if let raw = object[key], !(raw is NSNull) { return raw }
+            }
+            for key in ["properties", "Properties"] {
+                if let nested = object[key] as? [String: Any] {
+                    for inner in ["value", "Value", "displayValue", "currentValue"] {
+                        if let raw = nested[inner], !(raw is NSNull) { return raw }
+                    }
                 }
-                for key in object.keys.sorted() { walk(object[key]!) }
-            } else if let array = value as? [Any] {
-                for item in array { walk(item) }
+            }
+            return nil
+        }
+        func walk(_ node: Any, inStats: Bool) {
+            if let object = node as? [String: Any] {
+                let name = ["statName", "statname", "statisticName", "name", "Name", "id"]
+                    .lazy.map { JSON.string(object[$0]) }.first { !$0.isEmpty } ?? ""
+                if !name.isEmpty, let raw = value(of: object) {
+                    add(name: name, raw: raw,
+                        type: (object["type"] as? String) ?? (object["valueType"] as? String)
+                            ?? (object["statisticType"] as? String) ?? (object["displayFormat"] as? String))
+                }
+                for key in object.keys.sorted() {
+                    let child = object[key]!
+                    let childInStats = inStats || ["stats", "Stats"].contains(key)
+                    if childInStats, let entries = child as? [String: Any] {
+                        // Dictionary-shaped section: keys are stat names,
+                        // unless this is the {"title": {...}} wrapper.
+                        for (statName, entry) in entries.sorted(by: { $0.key < $1.key }) {
+                            if statName == "title", let inner = entry as? [String: Any] {
+                                for (innerName, innerEntry) in inner.sorted(by: { $0.key < $1.key }) {
+                                    add(name: innerName,
+                                        raw: (innerEntry as? [String: Any]).flatMap(value(of:)) ?? innerEntry,
+                                        type: (innerEntry as? [String: Any])?["type"] as? String)
+                                }
+                            } else {
+                                add(name: statName,
+                                    raw: (entry as? [String: Any]).flatMap(value(of:)) ?? entry,
+                                    type: (entry as? [String: Any])?["type"] as? String)
+                            }
+                        }
+                    }
+                    walk(child, inStats: childInStats)
+                }
+            } else if let array = node as? [Any] {
+                for item in array { walk(item, inStats: inStats) }
             }
         }
-        walk(root)
+        walk(root, inStats: false)
         return results.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// TitleHub batch response: profile-visible stats for one title plus
+    /// the live service config id from the scid decoration. The catalog
+    /// SCID is a placeholder for some titles (zero-prefixed title id), so
+    /// the live one wins when Xbox sends it. Only the matching title's
+    /// stats section is read; other decorations carry id/value pairs that
+    /// are not stats.
+    public static func parseTitleHubStats(_ data: Data, titleId: String) throws -> (values: [UserStatValue], serviceConfigId: String?) {
+        let root = try JSON.object(data)
+        let titles = root["titles"] as? [[String: Any]] ?? []
+        guard let title = titles.first(where: {
+            JSON.string($0["titleId"]) == titleId || JSON.string($0["modernTitleId"]) == titleId
+        }) else { return ([], nil) }
+        var scid = JSON.string(title["serviceConfigId"] ?? title["scid"])
+        if scid.isEmpty, let nested = title["scid"] as? [String: Any] {
+            scid = ["scid", "serviceConfigId", "serviceConfigID", "value", "id"]
+                .lazy.map { JSON.string(nested[$0]) }.first { !$0.isEmpty } ?? ""
+        }
+        if scid.isEmpty, let detail = title["detail"] as? [String: Any] {
+            scid = ["serviceConfigId", "serviceConfigID", "scid"]
+                .lazy.map { JSON.string(detail[$0]) }.first { !$0.isEmpty } ?? ""
+        }
+        var values: [UserStatValue] = []
+        if let stats = title["stats"] ?? title["Stats"] {
+            let wrapped = try JSONSerialization.data(withJSONObject: ["stats": stats])
+            values = try parseUserStats(wrapped)
+        }
+        return (values, UUID(uuidString: scid) != nil ? scid : nil)
     }
 
     /// Current value and revision from a single-stat userstats read, using
@@ -425,7 +534,7 @@ public enum StatsCatalog {
         for key in ["previousRevision", "PreviousRevision", "revision", "Revision"] {
             if let found = findNumber(root, key: key) { revision = found; break }
         }
-        let value = try parseUserStats(data).first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value
+        let value = try parseUserStats(data).first { normalizedStatKey($0.name) == normalizedStatKey(name) }?.value
         return (value, revision)
     }
     private static func findNumber(_ value: Any, key: String) -> Int64? {
