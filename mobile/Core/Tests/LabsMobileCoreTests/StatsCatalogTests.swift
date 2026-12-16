@@ -131,6 +131,20 @@ final class StatsCatalogTests: XCTestCase {
         XCTAssertEqual(read.revision, 41)
     }
 
+    func testSubmittedValuePendingUntilXboxConfirms() {
+        let definition = StatDefinition(name: "CollectionBookProgress", displayName: "Collection Book Progress", type: .integer)
+        var row = StatEditorRow(titleId: "267695549", definition: definition, currentValue: nil, mode: .event,
+                                serviceConfigId: Self.scid, submittedValue: "2", submittedAt: Date(timeIntervalSince1970: 100))
+        XCTAssertEqual(row.pendingSubmittedValue, "2")
+        row.currentValue = "1"
+        XCTAssertEqual(row.pendingSubmittedValue, "2")
+        row.currentValue = "2"
+        XCTAssertNil(row.pendingSubmittedValue)
+        XCTAssertTrue(StatEditorRow.submitted("2.0", type: .double, matches: "2"))
+        XCTAssertTrue(StatEditorRow.submitted("true", type: .boolean, matches: "True"))
+        XCTAssertFalse(StatEditorRow.submitted("2", type: .integer, matches: "3"))
+    }
+
     func testTitleWriteBody() throws {
         let body = StatsCatalog.titleWriteBody(name: "BestScore", value: .double(9.5), previousRevision: 41, now: Date(timeIntervalSince1970: 100))
         XCTAssertEqual(body["$schema"] as? String, "http://stats.xboxlive.com/2017-1/schema#")

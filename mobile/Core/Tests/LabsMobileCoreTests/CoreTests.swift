@@ -52,6 +52,16 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(unknown.complete)
         let complete = try Game(["titleId":"7","achievement":["currentAchievements":2,"totalAchievements":2]])
         XCTAssertTrue(complete.complete)
+        XCTAssertNil(unknown.completionPercent)
+        let scored = try Game(["titleId":"7","achievement":["currentAchievements":1,"totalAchievements":4,"currentGamerscore":250,"totalGamerscore":1000]])
+        XCTAssertEqual(scored.completionPercent, 25)
+        XCTAssertEqual(scored.currentGamerscore, 250)
+        XCTAssertEqual(scored.totalGamerscore, 1000)
+        XCTAssertNil(complete.currentGamerscore)
+        XCTAssertEqual(Playtime.text(hours: 0), "0m")
+        XCTAssertEqual(Playtime.text(hours: 0.75), "45m")
+        XCTAssertEqual(Playtime.text(hours: 12.5), "12h 30m")
+        XCTAssertEqual(Playtime.text(hours: 3), "3h")
     }
     func testLegacyParsingAndEventRequirement() throws {
         let legacy = try Achievement(["id":7,"name":"Test","unlocked":true,"gamerscore":20],legacy:true)

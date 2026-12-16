@@ -21,7 +21,23 @@ struct QueueView: View {
             GeometryReader { window in
                 ScrollView {
                     VStack(alignment:.leading,spacing:12) {
-                        if let game { GameHeader(game:game).labsTile() }
+                        if let game {
+                            VStack(alignment:.leading,spacing:10) {
+                                GameHeader(game:game)
+                                Divider()
+                                HStack(spacing:0) {
+                                    sessionStat("Time played",value:m.playedHours[game.id].map { Playtime.text(hours:$0) } ?? "—")
+                                    Divider().frame(height:32)
+                                    sessionStat("Achievements",value:"\(game.unlocked)/\(game.total > 0 ? String(game.total) : "?")")
+                                    Divider().frame(height:32)
+                                    sessionStat("Completion",value:game.completionPercent.map { "\($0)%" } ?? "—")
+                                    if let gamerscore=game.currentGamerscore {
+                                        Divider().frame(height:32)
+                                        sessionStat("Gamerscore",value:game.totalGamerscore.map { "\(gamerscore.formatted())/\($0.formatted()) G" } ?? "\(gamerscore.formatted()) G")
+                                    }
+                                }
+                            }.labsTile()
+                        }
                         else { VStack(alignment:.leading,spacing:8) { Text("Choose a game").font(.headline); Text("Open a game from Library, or enter a Title ID in Session Settings.").font(.subheadline).foregroundStyle(.secondary) }.labsTile() }
                         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),alignment:.top),count:window.size.width >= 650 && window.size.width > window.size.height ? 2 : 1),alignment:.leading,spacing:12) {
                             queueTile
@@ -52,15 +68,27 @@ struct QueueView: View {
                 #endif
             }
             .task(id:m.queueTitle) { do { try await Task.sleep(nanoseconds:400_000_000);try Task.checkCancellation();await m.lookupTitle(m.queueTitle) } catch {} }
-            .task(id:(game?.id ?? "") + "|" + (m.account?.xuid ?? "")) { if let game { await m.loadStats(game) } }
+            .task(id:(game?.id ?? "") + "|" + (m.account?.xuid ?? "")) {
+                if let game {
+                    async let stats: Void = m.loadStats(game)
+                    async let playtime: Void = m.readPlaytime(game.id)
+                    await stats; await playtime
+                }
+            }
         }
+    }
+    private func sessionStat(_ label:String,value:String)->some View {
+        VStack(spacing:2) {
+            Text(value).font(.subheadline.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+        }.frame(maxWidth:.infinity)
     }
     private var statsTile:some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
                 Text("Stats Editor").font(.headline);Spacer()
                 if m.statsLoading || m.statsWriting { ProgressView().controlSize(.small) }
-                Button("Refresh") { Task { await m.refreshStats() } }
+                Button("Refresh") { Task { await m.refreshStats(); await m.readPlaytime(m.statsTitleID,force:true) } }
                     .font(.caption).disabled(m.statsLoading || m.statsWriting)
             }
             ForEach(m.statsRows) { row in
@@ -68,10 +96,12 @@ struct QueueView: View {
                     HStack(spacing:8) {
                         VStack(alignment:.leading,spacing:3) {
                             Text(row.definition.displayName).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
-                            HStack(spacing:8) {
-                                Text(row.currentValue.map { "Current: " + $0 } ?? "Not confirmed")
+                            VStack(alignment:.leading,spacing:2) {
+                                if let current=row.currentValue { Text("Current: " + current) }
+                                if let submitted=row.pendingSubmittedValue { Text("Submitted: \(submitted), not confirmed by Xbox yet") }
+                                if row.currentValue == nil && row.pendingSubmittedValue == nil { Text("Not confirmed") }
                                 if let suggested=row.definition.suggestedValue, !suggested.isEmpty { Text("Suggested: " + suggested) }
-                            }.font(.caption).foregroundStyle(.secondary)
+                            }.font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                         }
                         Spacer(minLength:4)
                         Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)
@@ -113,16 +143,23 @@ struct SessionTitleSettings:View {
     }
 }
 /// Edit one stat: enter a value, review old against new, then write. The
-/// suggested value is shown as a hint only and is never filled in.
+/// suggested value is shown as a hint only and is never filled in; a
+/// submitted-but-unconfirmed value is prefilled.
 struct StatEditSheet:View {
     @EnvironmentObject var m:MobileModel
     @Environment(\.dismiss) private var dismiss
     let row:StatEditorRow
-    @State private var value=""
+    @State private var value:String
     @State private var confirming=false
     @State private var finished=false
     @State private var message=""
-    private var typed:StatTypedValue? { try? StatTypedValue.parse(value,type:row.definition.type,current:row.currentValue) }
+    init(row:StatEditorRow) {
+        self.row=row
+        // A submitted-but-unconfirmed value is prefilled so reopening the
+        // editor shows what was sent instead of a blank field.
+        _value=State(initialValue:row.pendingSubmittedValue ?? "")
+    }
+    private var typed:StatTypedValue? { try? StatTypedValue.parse(value,type:row.definition.type,current:row.currentValue ?? row.submittedValue) }
     var body:some View {
         NavigationStack {
             ScrollView {
@@ -130,7 +167,9 @@ struct StatEditSheet:View {
                     VStack(alignment:.leading,spacing:4) {
                         Text(row.definition.displayName).font(.headline)
                         if row.definition.displayName != row.definition.name { Text(row.definition.name).font(.caption).foregroundStyle(.secondary) }
-                        Text(row.currentValue.map { "Current: " + $0 } ?? "Current value not confirmed").font(.subheadline).foregroundStyle(.secondary)
+                        if let current=row.currentValue { Text("Current: " + current).font(.subheadline).foregroundStyle(.secondary) }
+                        if let submitted=row.pendingSubmittedValue { Text("Submitted: \(submitted), not confirmed by Xbox yet").font(.subheadline).foregroundStyle(.secondary) }
+                        if row.currentValue == nil && row.pendingSubmittedValue == nil { Text("Current value not confirmed").font(.subheadline).foregroundStyle(.secondary) }
                         if let suggested=row.definition.suggestedValue, !suggested.isEmpty {
                             Text("Suggested: " + suggested).font(.caption).foregroundStyle(.secondary)
                         }
@@ -142,6 +181,9 @@ struct StatEditSheet:View {
                         VStack(alignment:.leading,spacing:6) {
                             Text("Review before writing").font(.subheadline.weight(.semibold))
                             HStack { Text("Current");Spacer();Text(row.currentValue ?? "Not confirmed").foregroundStyle(.secondary) }
+                            if let submitted=row.pendingSubmittedValue {
+                                HStack { Text("Submitted");Spacer();Text(submitted).foregroundStyle(.secondary) }
+                            }
                             HStack { Text("New");Spacer();Text(typed.display).fontWeight(.semibold) }
                         }.font(.subheadline)
                         if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
@@ -172,10 +214,9 @@ struct StatEditSheet:View {
                                 .background(.quaternary,in:RoundedRectangle(cornerRadius:10))
                                 .accessibilityLabel("New value for " + row.definition.displayName)
                         }
-                        Text("Enter a " + row.definition.type.label + " value.").font(.caption).foregroundStyle(.secondary)
                         if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
                         Button("Review") {
-                            do { _=try StatTypedValue.parse(value,type:row.definition.type,current:row.currentValue);message="";confirming=true }
+                            do { _=try StatTypedValue.parse(value,type:row.definition.type,current:row.currentValue ?? row.submittedValue);message="";confirming=true }
                             catch { message=error.localizedDescription }
                         }.frame(maxWidth:.infinity).buttonStyle(.borderedProminent).tint(Color(hex:"2E7D52"))
                         .disabled(value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)

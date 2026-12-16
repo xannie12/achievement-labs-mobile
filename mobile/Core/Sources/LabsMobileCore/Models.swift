@@ -32,13 +32,35 @@ public struct ProfileLookup: Equatable, Identifiable {
 public struct Game: Codable, Identifiable, Hashable {
     public var id: String; public var name: String; public var platforms: [String]
     public var unlocked: Int; public var total: Int; public var image: String; public var lastPlayed: String
+    /// Per-title gamerscore from the title-history achievement decoration,
+    /// when Xbox sends it. Optional so saved queues from older builds,
+    /// which never stored these, still decode.
+    public var currentGamerscore: Int?; public var totalGamerscore: Int?
     public var legacy: Bool { platforms.contains { ["Xbox360", "GFWL"].contains($0) } }
     public var complete: Bool { total > 0 && unlocked == total }
+    public var completionPercent: Int? {
+        guard total > 0 else { return nil }
+        return min(100, Int((Double(unlocked) / Double(total) * 100).rounded()))
+    }
     public init(_ j: [String: Any]) throws {
         id = try JSON.requiredID(j, "titleId"); name = JSON.string(j["name"]); platforms = j["devices"] as? [String] ?? []
         let a = j["achievement"] as? [String: Any] ?? [:]
         unlocked = (a["currentAchievements"] as? Int) ?? 0; total = (a["totalAchievements"] as? Int) ?? 0
+        func score(_ key: String) -> Int? {
+            if let value = a[key] as? Int { return value }
+            return Int(JSON.string(a[key]))
+        }
+        currentGamerscore = score("currentGamerscore"); totalGamerscore = score("totalGamerscore")
         image = Artwork.resolve(j["displayImage"]) ?? Artwork.resolve(j["images"]) ?? ""; lastPlayed = JSON.string((j["titleHistory"] as? [String: Any])?["lastTimePlayed"])
+    }
+}
+/// Time-played display text from the userstats MinutesPlayed value.
+public enum Playtime {
+    public static func text(hours: Double) -> String {
+        let minutes = max(0, Int((hours * 60).rounded()))
+        guard minutes >= 60 else { return "\(minutes)m" }
+        let remainder = minutes % 60
+        return remainder == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h \(remainder)m"
     }
 }
 public struct Achievement: Codable, Identifiable, Hashable {

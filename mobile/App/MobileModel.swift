@@ -117,6 +117,9 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var statsWriting = false
     @Published var statsStatus = ""
     @Published var statsDiagnostics = ""
+    /// Locally persisted stat submissions (pending values + last write
+    /// outcome for Diagnostics), keyed by account, title and stat.
+    private var statSubmissions = StatSubmissionStore()
     private var statsBundle: StatsTitleBundle?
     private var statsManifest: StatsManifest?
     private var statsManifestChecked = Date.distantPast
@@ -178,6 +181,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             do { try catalogue?.loadCache(directory.appendingPathComponent("synced-events.json")); eventSyncStatus = "Imported event packs loaded alongside the signed catalog." }
             catch { eventSyncStatus = "Imported event pack cache could not be validated and was ignored." }
         }
+        loadStatSubmissions()
         selectedTab = account == nil ? 4 : ([0,1,2,3,4,5].contains(launchPage) ? (launchPage == 2 ? 1 : launchPage) : 4)
         #if DEBUG
         if let argument = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--ui-preview=") }) { configurePreview(String(argument.dropFirst("--ui-preview=".count))) }
@@ -1008,6 +1012,10 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         lines.append("")
         lines.append("Catalog: \(eventSyncStatus)")
         if !statsDiagnostics.isEmpty { lines.append("Stats: " + statsDiagnostics) }
+        if let write = statSubmissions.lastWrite, write.xuid == account?.xuid {
+            let name = write.displayName == write.name ? write.name : write.displayName + " (" + write.name + ")"
+            lines.append("Stats write: \(name) = \(write.value) · \(write.status) · Title \(write.titleId) · " + write.at.formatted(date:.abbreviated,time:.standard))
+        }
         if !sessionStatus.isEmpty { lines.append("Session: \(sessionStatus)") }
         if !eventTokenProbeStatus.isEmpty { lines.append("Event token status: \(eventTokenProbeStatus)") }
         lines.append("")
@@ -1031,8 +1039,10 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         game = withTotal(game); titleDetails[game.id] = game
         return game
     }
-    func readPlaytime(_ title: String) async {
-        guard let account, JSON.numeric(title) else { return }; let version = generation
+    func readPlaytime(_ title: String, force: Bool = false) async {
+        guard account != nil, JSON.numeric(title) else { return }
+        if !force, playedHours[title] != nil { return }
+        let version = generation
         do { if let minutes = try await readWithAccount({ try await api.playedMinutes(title,account:$0) }), version == generation, !Task.isCancelled { playedHours[title] = minutes / 60 } }
         catch { /* Missing playtime is displayed as unavailable, never zero. */ }
     }
@@ -1094,6 +1104,67 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     private func clearStats() {
         statsLoadToken = UUID(); statsRows = []; statsTitleID = ""; statsBundle = nil
         statsLoading = false; statsWriting = false; statsStatus = ""
+    }
+    private var statSubmissionsURL: URL { directory.appendingPathComponent("stats-submissions.json") }
+    private func loadStatSubmissions() {
+        guard let data = try? Data(contentsOf:statSubmissionsURL),
+              let saved = try? JSONDecoder().decode(StatSubmissionStore.self,from:data) else { return }
+        statSubmissions = saved
+    }
+    private func saveStatSubmissions() {
+        try? JSONEncoder().encode(statSubmissions).write(to:statSubmissionsURL,options:[.atomic,.completeFileProtection])
+    }
+    private func pendingStatKey(xuid: String, titleId: String, name: String) -> String {
+        xuid + "|" + titleId + "|" + name.lowercased()
+    }
+    /// Merges locally submitted values into freshly read rows. A submitted
+    /// value Xbox now reports is confirmed and cleared; anything else
+    /// stays pending beside the current Xbox value.
+    private func applyPendingStatSubmissions(to rows: inout [StatEditorRow], xuid: String) {
+        var changed = false
+        for index in rows.indices {
+            let key = pendingStatKey(xuid:xuid,titleId:rows[index].titleId,name:rows[index].definition.name)
+            guard let pending = statSubmissions.pending[key] else {
+                rows[index].submittedValue = nil; rows[index].submittedAt = nil; continue
+            }
+            if let current = rows[index].currentValue,
+               StatEditorRow.submitted(pending.value,type:rows[index].definition.type,matches:current) {
+                statSubmissions.pending[key] = nil; changed = true
+                rows[index].submittedValue = nil; rows[index].submittedAt = nil
+                if var write = statSubmissions.lastWrite, write.xuid == xuid, write.titleId == rows[index].titleId,
+                   write.name.caseInsensitiveCompare(rows[index].definition.name) == .orderedSame, write.status.hasPrefix("submitted") {
+                    write.status = "verified"; statSubmissions.lastWrite = write
+                }
+            } else {
+                rows[index].submittedValue = pending.value; rows[index].submittedAt = pending.submittedAt
+            }
+        }
+        if changed { saveStatSubmissions() }
+    }
+    private func recordStatWrite(_ row: StatEditorRow, value: StatTypedValue, status: String, xuid: String) {
+        let text = value.display
+        statSubmissions.lastWrite = StatWriteRecord(xuid:xuid,titleId:row.titleId,name:row.definition.name,
+            displayName:row.definition.displayName,value:text.count > 80 ? String(text.prefix(80)) + "…" : text,
+            status:status,at:Date())
+        saveStatSubmissions()
+    }
+    /// Persists an accepted write as submitted/pending until a refresh
+    /// reads the same value back from Xbox.
+    private func rememberSubmittedStat(_ row: StatEditorRow, value: StatTypedValue, xuid: String) {
+        let now = Date()
+        statSubmissions.pending[pendingStatKey(xuid:xuid,titleId:row.titleId,name:row.definition.name)] =
+            PendingStatSubmission(value:value.display,submittedAt:now)
+        recordStatWrite(row,value:value,status:"submitted, not confirmed by Xbox yet",xuid:xuid)
+        if let index = statsRows.firstIndex(where: { $0.id == row.id }) {
+            statsRows[index].submittedValue = value.display; statsRows[index].submittedAt = now
+        }
+    }
+    private func clearSubmittedStat(_ row: StatEditorRow, value: StatTypedValue, xuid: String) {
+        statSubmissions.pending[pendingStatKey(xuid:xuid,titleId:row.titleId,name:row.definition.name)] = nil
+        recordStatWrite(row,value:value,status:"verified",xuid:xuid)
+        if let index = statsRows.firstIndex(where: { $0.id == row.id }) {
+            statsRows[index].submittedValue = nil; statsRows[index].submittedAt = nil
+        }
     }
     /// The verified v1 manifest: the disk cache is re-verified on use, a
     /// fresh copy is fetched at most hourly, and a failed fetch keeps the
@@ -1184,6 +1255,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 if let discoveryError { statsDiagnostics = "Stats discovery failed for \(game.name). " + discoveryError.localizedDescription }
                 return
             }
+            applyPendingStatSubmissions(to:&rows,xuid:account.xuid)
             statsBundle = bundle; statsRows = rows; statsTitleID = game.id
             if let discoveryError {
                 rememberTransport(discoveryError)
@@ -1199,7 +1271,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     }
     /// Re-reads current values from userstats for the loaded title.
     func refreshStats() async {
-        guard account != nil, !statsLoading, !statsWriting, let bundle = statsBundle, let scid = bundle.serviceConfigId else { return }
+        guard let account, !statsLoading, !statsWriting, let bundle = statsBundle, let scid = bundle.serviceConfigId else { return }
         let token = UUID(); statsLoadToken = token; let version = generation; let title = statsTitleID
         statsLoading = true; defer { if statsLoadToken == token { statsLoading = false } }
         do {
@@ -1217,7 +1289,9 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 }
                 statsRows.sort { $0.definition.displayName.localizedStandardCompare($1.definition.displayName) == .orderedAscending }
             }
-            statsStatus = "Values refreshed."
+            applyPendingStatSubmissions(to:&statsRows,xuid:account.xuid)
+            statsStatus = statsRows.contains { $0.pendingSubmittedValue != nil }
+                ? "Values refreshed. Submitted value not confirmed by Xbox yet." : "Values refreshed."
         } catch {
             guard statsLoadToken == token, version == generation else { return }
             rememberTransport(error)
@@ -1235,9 +1309,10 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             return false
         }
         let value: StatTypedValue
-        do { value = try StatTypedValue.parse(input, type: row.definition.type, current: row.currentValue) }
+        do { value = try StatTypedValue.parse(input, type: row.definition.type, current: row.currentValue ?? row.submittedValue) }
         catch { statsStatus = error.localizedDescription; return false }
         let version = generation
+        var acceptedBodies = 0
         statsWriting = true; defer { statsWriting = false }
         do {
             if row.mode == .event {
@@ -1253,25 +1328,33 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                     try Task.checkCancellation()
                     guard version == generation, self.account?.xuid == account.xuid, !running else { throw CancellationError() }
                     try await api.sendEvent(body, account: active, route: .windows)
+                    acceptedBodies += 1
                 }
+                rememberSubmittedStat(row,value:value,xuid:account.xuid)
                 guard version == generation else { return true }
-                statsStatus = "Submitted, refresh to verify"
+                statsStatus = "Submitted: \(value.display), not confirmed by Xbox yet."
             } else {
                 guard let scid = row.serviceConfigId else { throw LabsError.message("This stat has no service configuration.") }
                 let active = try await authorizedAccount()
                 guard version == generation, active.xuid == account.xuid, !running else { throw CancellationError() }
                 let result = try await api.writeTitleStat(name: row.definition.name, value: value, scid: scid, account: active)
+                if result.verified { clearSubmittedStat(row,value:value,xuid:account.xuid) }
+                else { rememberSubmittedStat(row,value:value,xuid:account.xuid) }
                 guard version == generation, statsTitleID == row.titleId else { return true }
                 if let observed = result.observed, let index = statsRows.firstIndex(where: { $0.id == row.id }) {
                     statsRows[index].currentValue = observed
                 }
-                statsStatus = result.verified ? "Verified." : "Submitted, refresh to verify"
+                statsStatus = result.verified ? "Verified." : "Submitted: \(value.display), not confirmed by Xbox yet."
             }
             return true
         } catch is CancellationError {
+            if acceptedBodies > 0 { rememberSubmittedStat(row,value:value,xuid:account.xuid) }
+            else { recordStatWrite(row,value:value,status:"interrupted, not confirmed",xuid:account.xuid) }
             statsStatus = "The stat write was interrupted. Refresh before retrying."
             return false
         } catch {
+            if acceptedBodies > 0 { rememberSubmittedStat(row,value:value,xuid:account.xuid) }
+            else { recordStatWrite(row,value:value,status:"failed",xuid:account.xuid) }
             guard version == generation else { return false }
             rememberTransport(error)
             statsDiagnostics = "Stat write failed for \(row.definition.name). " + error.localizedDescription
@@ -1343,6 +1426,10 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     }
     #endif
     private struct CompletionCache: Codable { var mythic: Set<String>; var checked: Set<String>; var totals: [String:Int]; var unlocked: [String:Int] = [:]; var names: [String:String] = [:]; var platforms: [String:[String]] = [:]; var art: [String:String] = [:] }
+    private struct PendingStatSubmission: Codable { var value: String; var submittedAt: Date }
+    /// Last stat write outcome for Diagnostics. No tokens or credentials.
+    private struct StatWriteRecord: Codable { var xuid: String; var titleId: String; var name: String; var displayName: String; var value: String; var status: String; var at: Date }
+    private struct StatSubmissionStore: Codable { var pending: [String:PendingStatSubmission] = [:]; var lastWrite: StatWriteRecord? }
     private var completionURL: URL? { account.map { directory.appendingPathComponent("completion-\($0.xuid).json") } }
     private func loadCompletion() {
         baseCompleted = []; checkedCompletion = []; savedTotals = [:]; verifiedUnlocked = [:]; verifiedNames = [:]; verifiedPlatforms = [:]; verifiedArt = [:]

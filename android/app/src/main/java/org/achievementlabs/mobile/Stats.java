@@ -419,6 +419,122 @@ final class Stats {
   }catch(Exception e){return false;}
  }
 
+
+ // ---- submitted values (pending verification) -----------------------------
+ //
+ // Store shape, persisted by SessionEngine in the vault disk:
+ // {xuid:{titleId:{statNameLower:{name,value,submittedAt,
+ //                                 lastValue,lastStatus,lastAt}}}}
+ // value/submittedAt is the last submitted value Xbox has not shown yet;
+ // last* is the latest write outcome for diagnostics and is kept after the
+ // pending value clears. A failed attempt updates last* only, so an earlier
+ // submitted value stays pending.
+
+ static JSONObject statEntry(JSONObject store,String xuid,String title,String name,boolean create)throws Exception{
+  if(store==null||xuid==null||xuid.isEmpty()||title==null||name==null||name.isEmpty())return null;
+  JSONObject account=store.optJSONObject(xuid);
+  if(account==null){if(!create)return null;account=new JSONObject();store.put(xuid,account);}
+  JSONObject byTitle=account.optJSONObject(title);
+  if(byTitle==null){if(!create)return null;byTitle=new JSONObject();account.put(title,byTitle);}
+  String key=name.toLowerCase(Locale.ROOT);
+  JSONObject entry=byTitle.optJSONObject(key);
+  if(entry==null&&create){entry=new JSONObject().put("name",name);byTitle.put(key,entry);}
+  return entry;
+ }
+
+ static void recordSubmitted(JSONObject store,String xuid,String title,String name,String value,String status,long at)throws Exception{
+  JSONObject entry=statEntry(store,xuid,title,name,true);
+  if(entry==null)return;
+  String shown=value==null?"":value.trim();
+  if("Verified".equals(status)){entry.remove("value");entry.remove("submittedAt");}
+  else entry.put("value",shown).put("submittedAt",at);
+  entry.put("name",name).put("lastValue",shown)
+   .put("lastStatus",status==null?"Submitted, refresh to verify":status).put("lastAt",at);
+ }
+
+ static void recordFailed(JSONObject store,String xuid,String title,String name,String value,String status,long at)throws Exception{
+  JSONObject entry=statEntry(store,xuid,title,name,true);
+  if(entry==null)return;
+  entry.put("name",name).put("lastValue",value==null?"":value.trim())
+   .put("lastStatus",status==null?"Failed":status).put("lastAt",at);
+ }
+
+ // Xbox may render the submitted value in another numeric/boolean spelling
+ // (42 vs 42.0, True vs true); those count as the same value appearing.
+ static boolean valuesEqual(String a,String b){
+  if(a==null||b==null)return false;
+  String x=a.trim(),y=b.trim();
+  if(x.equals(y))return true;
+  if((x.equalsIgnoreCase("true")||x.equalsIgnoreCase("false"))
+   &&(y.equalsIgnoreCase("true")||y.equalsIgnoreCase("false")))
+   return x.equalsIgnoreCase(y);
+  String number="[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?";
+  if(x.matches(number)&&y.matches(number)){
+   try{return new java.math.BigDecimal(x).compareTo(new java.math.BigDecimal(y))==0;}
+   catch(NumberFormatException ignored){return false;}
+  }
+  return false;
+ }
+
+ // Merges pending submitted values into loaded rows. A row whose Xbox value
+ // now matches the submitted value clears the pending entry (returns true
+ // when the store changed and should be saved); otherwise the row carries
+ // submitted/submittedAt so the UI can show it next to the Xbox value.
+ static boolean applyPending(JSONObject store,String xuid,String title,JSONObject loaded)throws Exception{
+  if(store==null||loaded==null)return false;
+  JSONArray rows=loaded.optJSONArray("stats");
+  if(rows==null)return false;
+  boolean changed=false;
+  for(int i=0;i<rows.length();i++){
+   JSONObject row=rows.optJSONObject(i);
+   if(row==null)continue;
+   JSONObject entry=statEntry(store,xuid,title,row.optString("name"),false);
+   if(entry==null||!entry.has("value"))continue;
+   String submitted=entry.optString("value");
+   String current=row.isNull("current")?null:row.optString("current");
+   if(current!=null&&!current.isEmpty()&&valuesEqual(current,submitted)){
+    entry.remove("value");entry.remove("submittedAt");
+    entry.put("lastStatus","Verified");
+    changed=true;
+   }else{
+    row.put("submitted",submitted).put("submittedAt",entry.optLong("submittedAt",0));
+   }
+  }
+  return changed;
+ }
+
+ static String cleanLine(String value){
+  String s=value==null?"":value.replaceAll("[\\p{Cntrl}]+"," ").trim();
+  return s.length()>120?s.substring(0,120):s;
+ }
+
+ // Latest write outcomes for one account, newest first. Stat, value, status
+ // and time only: no tokens or other account data.
+ static String diagnosticsLines(JSONObject store,String xuid)throws Exception{
+  JSONObject account=store==null||xuid==null?null:store.optJSONObject(xuid);
+  if(account==null)return "";
+  List<String[]> lines=new ArrayList<>();
+  for(Iterator<String> titles=account.keys();titles.hasNext();){
+   String title=titles.next();JSONObject byTitle=account.optJSONObject(title);
+   if(byTitle==null)continue;
+   for(Iterator<String> names=byTitle.keys();names.hasNext();){
+    JSONObject entry=byTitle.optJSONObject(names.next());
+    if(entry==null||entry.optString("lastStatus").isEmpty())continue;
+    long at=entry.optLong("lastAt",0);
+    String when=at>0?Instant.ofEpochMilli(at).toString():"time unknown";
+    lines.add(new String[]{String.valueOf(at),
+     "- Title "+cleanLine(title)+" · "+cleanLine(entry.optString("name"))
+     +" = "+cleanLine(entry.optString("lastValue"))
+     +" · "+cleanLine(entry.optString("lastStatus"))+" · "+when+"\n"});
+   }
+  }
+  if(lines.isEmpty())return "";
+  lines.sort((a,b)->Long.compare(Long.parseLong(b[0]),Long.parseLong(a[0])));
+  StringBuilder out=new StringBuilder("Stat writes:\n");
+  for(int i=0;i<Math.min(10,lines.size());i++)out.append(lines.get(i)[1]);
+  return out.toString();
+ }
+
  // ---- event-based payloads ------------------------------------------------
 
  List<String> eventPayloads(JSONObject account,String title,String name,String input)throws Exception{
@@ -568,7 +684,9 @@ final class Stats {
    throw httpPlain(e);
   }
   String status="Submitted, refresh to verify";
-  String current=displayValue(typed);
+  // current is only what Xbox showed on readback; the submitted value is
+  // reported separately so it is never mistaken for a confirmed value.
+  String current=null;
   try{
    JSONObject after=readSingle(account,scid,name);
    if(!after.isNull("current")){
@@ -578,6 +696,9 @@ final class Stats {
   }catch(Exception ignored){
    // The write was accepted; a failed readback only delays verification.
   }
-  return new JSONObject().put("name",name).put("status",status).put("current",current);
+  JSONObject result=new JSONObject().put("name",name).put("status",status)
+   .put("submitted",displayValue(typed));
+  result.put("current",current==null?JSONObject.NULL:current);
+  return result;
  }
 }

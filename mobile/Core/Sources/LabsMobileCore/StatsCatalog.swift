@@ -159,12 +159,29 @@ public struct StatEditorRow: Equatable, Identifiable {
     public let titleId: String
     public let definition: StatDefinition
     public var currentValue: String?
+    /// Last value this app submitted for the stat, kept locally until Xbox
+    /// confirms it: an accepted event write may not appear in userstats
+    /// right away (or at all), so the row shows it as submitted/pending
+    /// instead of dropping back to Not confirmed.
+    public var submittedValue: String?
+    public var submittedAt: Date?
     public let mode: StatsWriteMode
     public let serviceConfigId: String?
     public var id: String { titleId + "/" + definition.name }
-    public init(titleId: String, definition: StatDefinition, currentValue: String?, mode: StatsWriteMode, serviceConfigId: String?) {
+    /// The submitted value while Xbox has not confirmed it. Once the
+    /// current value matches, the submission is confirmed and this is nil.
+    public var pendingSubmittedValue: String? {
+        guard let submittedValue else { return nil }
+        if let currentValue, Self.submitted(submittedValue, type: definition.type, matches: currentValue) { return nil }
+        return submittedValue
+    }
+    public static func submitted(_ submitted: String, type: StatValueType, matches observed: String) -> Bool {
+        (try? StatTypedValue.parse(submitted, type: type, current: observed))?.matches(observed: observed) ?? submitted == observed
+    }
+    public init(titleId: String, definition: StatDefinition, currentValue: String?, mode: StatsWriteMode, serviceConfigId: String?, submittedValue: String? = nil, submittedAt: Date? = nil) {
         self.titleId = titleId; self.definition = definition; self.currentValue = currentValue
         self.mode = mode; self.serviceConfigId = serviceConfigId
+        self.submittedValue = submittedValue; self.submittedAt = submittedAt
     }
 }
 

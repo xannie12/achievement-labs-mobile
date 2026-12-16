@@ -177,6 +177,7 @@ public class StatsTests {
   assertEquals("3",loaded.getJSONArray("stats").getJSONObject(0).getString("current"));
   JSONObject result=stats.writeTitle(account,"8","Kills","12");
   assertEquals("Verified",result.getString("status"));assertEquals("12",result.getString("current"));
+  assertEquals("12",result.getString("submitted"));
   assertEquals("4",patchVersion);
   assertEquals("https://statswrite.xboxlive.com/stats/users/123/scids/"+SCID8,patchUrl);
   assertEquals("http://stats.xboxlive.com/2017-1/schema#",patchBody.getString("$schema"));
@@ -186,6 +187,57 @@ public class StatsTests {
    .getJSONObject("Kills").getString("value"));
   try{stats.writeTitle(account,"8","NotAStat","1");fail("Undiscovered stat must not write");}
   catch(Exception expected){assertTrue(expected.getMessage().contains("cannot be edited"));}
+ }
+
+ @Test public void submittedValuesPersistMergeAndClearOnMatch()throws Exception{
+  JSONObject store=new JSONObject();
+  Stats.recordSubmitted(store,"123","7","AddGold.Value","42","Submitted, refresh to verify",1000);
+  JSONObject row=new JSONObject().put("name","AddGold.Value").put("current",JSONObject.NULL);
+  JSONObject loaded=new JSONObject().put("supported",true).put("stats",new JSONArray().put(row));
+  // Xbox has not shown the value yet: the submitted value rides along.
+  assertFalse(Stats.applyPending(store,"123","7",loaded));
+  assertEquals("42",row.getString("submitted"));
+  // Another account or title never sees it.
+  JSONObject other=new JSONObject().put("name","AddGold.Value").put("current",JSONObject.NULL);
+  JSONObject otherLoaded=new JSONObject().put("stats",new JSONArray().put(other));
+  assertFalse(Stats.applyPending(store,"999","7",otherLoaded));
+  assertFalse(other.has("submitted"));
+  assertFalse(Stats.applyPending(store,"123","8",otherLoaded));
+  assertFalse(other.has("submitted"));
+  // Xbox shows a different value: current merges, submitted stays pending.
+  row.put("current","5");row.remove("submitted");
+  assertFalse(Stats.applyPending(store,"123","7",loaded));
+  assertEquals("5",row.getString("current"));assertEquals("42",row.getString("submitted"));
+  // Xbox shows the submitted value (other spelling): pending clears.
+  row.put("current","42.0");row.remove("submitted");
+  assertTrue(Stats.applyPending(store,"123","7",loaded));
+  assertFalse(row.has("submitted"));
+  String diagnostics=Stats.diagnosticsLines(store,"123");
+  assertTrue(diagnostics.contains("Title 7"));
+  assertTrue(diagnostics.contains("AddGold.Value = 42"));
+  assertTrue(diagnostics.contains("Verified"));
+  assertTrue(diagnostics.contains("1970-01-01T00:00:01Z"));
+  assertFalse(diagnostics.contains("token"));
+  assertEquals("",Stats.diagnosticsLines(store,"999"));
+  // A later failed attempt is the diagnostics outcome, but the earlier
+  // submitted value stays pending.
+  Stats.recordSubmitted(store,"123","7","AddGold.Value","50","Submitted, refresh to verify",2000);
+  Stats.recordFailed(store,"123","7","AddGold.Value","51","Failed: Xbox did not accept the request. Retry later.",3000);
+  row.put("current",JSONObject.NULL);
+  assertFalse(Stats.applyPending(store,"123","7",loaded));
+  assertEquals("50",row.getString("submitted"));
+  assertTrue(Stats.diagnosticsLines(store,"123").contains("= 51 · Failed:"));
+  // A verified write records no pending value.
+  Stats.recordSubmitted(store,"123","8","Kills","12","Verified",4000);
+  JSONObject kills=new JSONObject().put("name","Kills").put("current","12");
+  assertFalse(Stats.applyPending(store,"123","8",
+   new JSONObject().put("stats",new JSONArray().put(kills))));
+  assertFalse(kills.has("submitted"));
+  assertTrue(Stats.valuesEqual("42","42.0"));
+  assertTrue(Stats.valuesEqual("True","true"));
+  assertFalse(Stats.valuesEqual("42","43"));
+  assertFalse(Stats.valuesEqual("abc","abd"));
+  assertFalse(Stats.valuesEqual(null,"42"));
  }
 
  @Test public void unsupportedCacheAndRollback()throws Exception{
