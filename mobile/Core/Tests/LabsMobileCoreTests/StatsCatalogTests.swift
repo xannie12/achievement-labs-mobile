@@ -129,7 +129,7 @@ final class StatsCatalogTests: XCTestCase {
         let body = StatsCatalog.titleWriteBody(name: "BestScore", value: .double(9.5), previousRevision: 41, now: Date(timeIntervalSince1970: 100))
         XCTAssertEqual(body["$schema"] as? String, "http://stats.xboxlive.com/2017-1/schema#")
         XCTAssertEqual((body["previousRevision"] as? NSNumber)?.int64Value, 41)
-        XCTAssertEqual((body["revision"] as? NSNumber)?.int64Value, 42)
+        XCTAssertEqual((body["revision"] as? NSNumber)?.int64Value, 100)
         let title = (body["stats"] as! [String: Any])["title"] as! [String: Any]
         XCTAssertEqual((title["BestScore"] as! [String: Any])["value"] as? String, "9.5")
         let later = StatsCatalog.titleWriteBody(name: "BestScore", value: .integer(3), previousRevision: 41, now: Date(timeIntervalSince1970: 1_700_000_000))
