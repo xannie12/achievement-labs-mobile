@@ -26,7 +26,7 @@ public struct SocialPage {
     /// Raw entries returned before list filtering, drives paging.
     public let rawCount: Int
     public let nextSkip: Int
-    public var hasMore: Bool { rawCount > 0 && (total.map { nextSkip < $0 } ?? rawCount >= SocialCleanup.pageSize) }
+    public var hasMore: Bool { rawCount > 0 && (total.map { (value: Int) -> Bool in nextSkip < value } ?? (rawCount >= SocialCleanup.pageSize)) }
 }
 
 /// Reads people lists from peoplehub in pages and removes people through
