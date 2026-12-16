@@ -1,0 +1,138 @@
+import XCTest
+import CryptoKit
+@testable import LabsMobileCore
+
+final class StatsCatalogTests: XCTestCase {
+    private static let scid = "0ae30100-050e-4005-b0ce-ffa83c54c2a7"
+    private static let template = #"{"ver":"4.0","name":"REPLACEEVENTNAME","time":"REPLACETIME","ext":{"utc":{"seq":REPLACESEQ},"user":{"localId":"m:REPLACEXUID"},"metadata":REPLACEMETADATA},"data":REPLACEDATA}"#
+    private func bundleData(mode: String = "EventBased") throws -> Data {
+        let dataReplacement = #"{"baseType":"Microsoft.XboxLive.InGame","baseData":{"name":"BMStatRuleSum","serviceConfigId":"\#(Self.scid)","playerSessionId":"REPLACESESSIONGUID","titleId":"1012187815","userId":"REPLACEXUID","ver":1,"properties":{},"measurements":{"AchievementID":"STATPAYLOADINPUT"}}}"#
+        let stat: [String: Any] = [
+            "Type": "Integer", "PayloadField": "AchievementID", "SuggestedValue": 22,
+            "DisplayName": "Total\n Enemies Killed [AchievementID]",
+            "Request1": [
+                "EventName": ["ReplacementType": "Replace", "Target": "REPLACEEVENTNAME", "Replacement": "BMStatRuleSum"],
+                "Metadata": ["ReplacementType": "Replace", "Target": "REPLACEMETADATA", "Replacement": #"{"policies":0}"#],
+                "Data": ["ReplacementType": "Replace", "Target": "REPLACEDATA", "Replacement": dataReplacement],
+            ],
+        ]
+        return try JSON.data([
+            "titleId": "1012187815", "revision": 16, "data": NSNull(), "template": Self.template,
+            "stats": ["TitleName": "Syndrome", "ServiceConfigId": Self.scid, "StatsMode": mode,
+                      "Stats": ["BMStatRuleSum.AchievementID.22": stat], "StatTemplate": Self.template],
+        ])
+    }
+    private func entry(for data: Data) -> StatsManifestEntry {
+        let sha = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return StatsManifestEntry(name: "Syndrome", path: "titles/1012187815.\(sha.prefix(12)).json", sha256: sha, size: data.count, revision: 16)
+    }
+
+    func testAllowedStatsCatalogURLs() {
+        XCTAssertTrue(CatalogFeed.allowed(StatsCatalog.manifestURL))
+        XCTAssertTrue(CatalogFeed.allowed(StatsCatalog.signatureURL))
+        XCTAssertTrue(CatalogFeed.allowed(URL(string: StatsCatalog.base + "titles/1012187815.0123456789ab.json")!))
+        XCTAssertFalse(CatalogFeed.allowed(URL(string: StatsCatalog.base + "titles/1012187815.json")!))
+        XCTAssertFalse(CatalogFeed.allowed(URL(string: StatsCatalog.base + "manifest.json?x=1")!))
+        XCTAssertFalse(CatalogFeed.allowed(URL(string: "https://example.com/achievement-labs-catalog/v1/manifest.json")!))
+        XCTAssertTrue(CatalogFeed.allowed(CatalogFeed.index))
+    }
+
+    func testSignedManifestAndBundleVerification() throws {
+        let key = P256.Signing.PrivateKey()
+        CatalogFeed.publicKey = key.publicKey.derRepresentation.base64EncodedString()
+        defer { CatalogFeed.publicKey = CatalogFeed.releaseKey }
+        let bundle = try bundleData()
+        let manifestEntry = entry(for: bundle)
+        let manifestData = try JSON.data([
+            "schema": 1, "revision": 21, "generatedUtc": "2026-12-13T16:37:11Z",
+            "titles": ["1012187815": ["name": "Syndrome"]],
+            "statsTitles": ["1012187815": ["name": "Syndrome", "path": manifestEntry.path!, "sha256": manifestEntry.sha256!, "size": manifestEntry.size!, "revision": 16]],
+        ])
+        let signature = Data((try key.signature(for: manifestData).rawRepresentation.base64EncodedString() + "\n").utf8)
+        let manifest = try StatsCatalog.manifest(manifestData, signature: signature, minimumRevision: 21)
+        XCTAssertEqual(manifest.statsTitles["1012187815"]?.path, manifestEntry.path)
+        XCTAssertThrowsError(try StatsCatalog.manifest(manifestData, signature: signature, minimumRevision: 22))
+        var tampered = manifestData; tampered[tampered.count - 2] ^= 1
+        XCTAssertThrowsError(try StatsCatalog.manifest(tampered, signature: signature, minimumRevision: 0))
+
+        let parsed = try StatsCatalog.bundle("1012187815", entry: manifestEntry, data: bundle)
+        XCTAssertEqual(parsed.serviceConfigId, Self.scid)
+        XCTAssertEqual(parsed.writeMode, .event)
+        XCTAssertEqual(parsed.stats.first?.displayName, "Total Enemies Killed [AchievementID]")
+        XCTAssertEqual(parsed.stats.first?.suggestedValue, "22")
+        XCTAssertThrowsError(try StatsCatalog.bundle("1012187815", entry: manifestEntry, data: Data(bundle.dropLast())))
+        XCTAssertThrowsError(try StatsCatalog.parseBundle("7", data: bundle))
+    }
+
+    func testEventPayloadSubstitutesTypedValueAfterBuild() throws {
+        let data = try bundleData()
+        let bundle = try StatsCatalog.bundle("1012187815", entry: entry(for: data), data: data)
+        let stat = try XCTUnwrap(bundle.stats.first)
+        let bodies = try StatsCatalog.payloads(bundle: bundle, stat: stat, value: .integer(22), rawInput: "22", xuid: "123", date: Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertEqual(bodies.count, 1)
+        XCTAssertFalse(bodies[0].contains("REPLACE"))
+        XCTAssertFalse(bodies[0].contains("STATPAYLOADINPUT"))
+        let event = try JSON.object(Data(bodies[0].utf8))
+        XCTAssertEqual(event["name"] as? String, "BMStatRuleSum")
+        let base = (event["data"] as! [String: Any])["baseData"] as! [String: Any]
+        XCTAssertEqual(base["titleId"] as? String, "1012187815")
+        let measurements = base["measurements"] as! [String: Any]
+        XCTAssertEqual((measurements["AchievementID"] as? NSNumber)?.intValue, 22)
+        XCTAssertTrue(bodies[0].contains(#""AchievementID":22"#))
+    }
+
+    func testTitleBasedModeAndEmptyStatsDiscovery() throws {
+        let titleData = try bundleData(mode: "TitleBased")
+        let titleBundle = try StatsCatalog.bundle("1012187815", entry: entry(for: titleData), data: titleData)
+        XCTAssertEqual(titleBundle.writeMode, .title)
+        let empty = try JSON.data([
+            "titleId": "1003487612", "revision": 16, "template": Self.template,
+            "stats": ["TitleName": "Korgan", "ServiceConfigId": Self.scid, "StatsMode": "Event", "Stats": [String: Any]()],
+        ])
+        let emptyBundle = try StatsCatalog.parseBundle("1003487612", data: empty)
+        XCTAssertEqual(emptyBundle.writeMode, .title)
+    }
+
+    func testTypedValueParsing() throws {
+        XCTAssertEqual(try StatTypedValue.parse(" 42 ", type: .integer), .integer(42))
+        XCTAssertThrowsError(try StatTypedValue.parse("4.2", type: .integer))
+        XCTAssertThrowsError(try StatTypedValue.parse("99999999999999999999", type: .integer))
+        XCTAssertEqual(try StatTypedValue.parse("4.25", type: .double), .double(4.25))
+        XCTAssertEqual(try StatTypedValue.parse("2", type: .double).jsonLiteral, "2.0")
+        XCTAssertThrowsError(try StatTypedValue.parse("nan", type: .double))
+        XCTAssertThrowsError(try StatTypedValue.parse("inf", type: .double))
+        XCTAssertEqual(try StatTypedValue.parse("True", type: .boolean), .boolean(true))
+        XCTAssertThrowsError(try StatTypedValue.parse("yes", type: .boolean))
+        XCTAssertEqual(try StatTypedValue.parse("a \"quoted\" value", type: .string).jsonLiteral, #""a \"quoted\" value""#)
+        XCTAssertEqual(try StatTypedValue.parse("7", type: .unknown, current: "3"), .integer(7))
+        XCTAssertEqual(try StatTypedValue.parse("7.5", type: .unknown, current: "3.5"), .double(7.5))
+        XCTAssertThrowsError(try StatTypedValue.parse("  ", type: .string))
+        XCTAssertTrue(StatTypedValue.integer(22).matches(observed: "22"))
+        XCTAssertTrue(StatTypedValue.double(2).matches(observed: "2.0"))
+        XCTAssertTrue(StatTypedValue.boolean(true).matches(observed: "True"))
+        XCTAssertFalse(StatTypedValue.boolean(true).matches(observed: "false"))
+    }
+
+    func testUserStatsParsingAndRevision() throws {
+        let list = Data(#"{"stats":[{"name":"MinutesPlayed","value":120,"type":"Integer"},{"name":"BestScore","properties":{"value":"9.5"}},{"name":"minutesplayed","value":999},{"name":"Unlocked","value":true}]}"#.utf8)
+        let parsed = try StatsCatalog.parseUserStats(list)
+        XCTAssertEqual(parsed.map(\.name), ["BestScore", "MinutesPlayed", "Unlocked"])
+        XCTAssertEqual(parsed.first { $0.name == "MinutesPlayed" }?.value, "120")
+        XCTAssertEqual(parsed.first { $0.name == "Unlocked" }?.value, "true")
+        let single = Data(#"{"name":"BestScore","value":"9.5","metadata":{"revision":41}}"#.utf8)
+        let read = try StatsCatalog.parseUserStat(single, name: "bestscore")
+        XCTAssertEqual(read.value, "9.5")
+        XCTAssertEqual(read.revision, 41)
+    }
+
+    func testTitleWriteBody() throws {
+        let body = StatsCatalog.titleWriteBody(name: "BestScore", value: .double(9.5), previousRevision: 41, now: Date(timeIntervalSince1970: 100))
+        XCTAssertEqual(body["$schema"] as? String, "http://stats.xboxlive.com/2017-1/schema#")
+        XCTAssertEqual((body["previousRevision"] as? NSNumber)?.int64Value, 41)
+        XCTAssertEqual((body["revision"] as? NSNumber)?.int64Value, 42)
+        let title = (body["stats"] as! [String: Any])["title"] as! [String: Any]
+        XCTAssertEqual((title["BestScore"] as! [String: Any])["value"] as? String, "9.5")
+        let later = StatsCatalog.titleWriteBody(name: "BestScore", value: .integer(3), previousRevision: 41, now: Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertEqual((later["revision"] as? NSNumber)?.int64Value, 1_700_000_000)
+    }
+}

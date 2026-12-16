@@ -15,7 +15,7 @@ final class CatalogFeed {
  static String publicKey=PUBLIC_KEY; // replaced only by unit tests, which sign with an ephemeral key
  static final int INDEX_LIMIT=8*1024*1024,SIGNATURE_LIMIT=1024,TITLE_LIMIT=4*1024*1024,MAX_TITLES=20000;
  static final Pattern PATH=Pattern.compile("titles/([0-9]{1,10})\\.([0-9a-f]{12})\\.json"),HEX=Pattern.compile("[0-9a-f]{64}");
- static boolean feedPath(String path){if(!path.startsWith(ROOT))return false;String rest=path.substring(ROOT.length());return rest.equals("index.json")||rest.equals("index.json.sig")||PATH.matcher(rest).matches();}
+ static boolean feedPath(String path){if(path.startsWith(ROOT)){String rest=path.substring(ROOT.length());return rest.equals("index.json")||rest.equals("index.json.sig")||PATH.matcher(rest).matches();}if(path.startsWith(Stats.ROOT)){String rest=path.substring(Stats.ROOT.length());return rest.equals("manifest.json")||rest.equals("manifest.json.sig")||PATH.matcher(rest).matches();}return false;}
  // The catalog signs with IEEE P1363 (32-byte r || 32-byte s), base64 with a trailing newline; Java verifies DER.
  static boolean verify(byte[] data,byte[] signature){
   try{byte[] raw=Base64.getDecoder().decode(new String(signature,java.nio.charset.StandardCharsets.US_ASCII).trim());if(raw.length!=64)return false;

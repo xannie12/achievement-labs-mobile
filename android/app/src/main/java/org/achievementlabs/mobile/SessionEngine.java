@@ -3,7 +3,7 @@ import android.app.*;import android.os.*;import android.content.*;import org.jso
 import java.util.*;import java.util.concurrent.*;import java.io.*;import java.time.*;import java.lang.ref.WeakReference;
 final class SessionEngine extends ContextWrapper {
  final Handler main=new Handler(Looper.getMainLooper());volatile WeakReference<MainActivity> screen=new WeakReference<>(null);
- Vault vault;Catalogue catalogue;JSONObject disk=new JSONObject(),account,prefs=new JSONObject(),pending;JSONObject savedQueues=new JSONObject();JSONArray previousQueue=new JSONArray();JSONArray games=new JSONArray(),queue=new JSONArray();
+ Vault vault;Catalogue catalogue;Stats stats;JSONObject disk=new JSONObject(),account,prefs=new JSONObject(),pending;JSONObject savedQueues=new JSONObject();JSONArray previousQueue=new JSONArray();JSONArray games=new JSONArray(),queue=new JSONArray();
  final Map<String,JSONObject> foundTitles=new LinkedHashMap<>();
  final ExecutorService work=Executors.newSingleThreadExecutor(),sessions=Executors.newFixedThreadPool(2);
  volatile boolean foreground,backgroundReady,queueRunning,spoofRunning,preview;volatile long nextAt,spoofStarted,queueStarted;
@@ -12,7 +12,7 @@ final class SessionEngine extends ContextWrapper {
  volatile String spoofTitle="",spoofStatus="Not spoofing",notice="Ready";Future<?> queueJob,spoofJob;String previewPage="home";
  final Object stateLock=new Object();final Core.SessionGate queueGate=new Core.SessionGate(),spoofGate=new Core.SessionGate();
  SessionEngine(Context context,boolean previewMode,String startPage){super(context.getApplicationContext());
-try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault(this);catalogue=new Catalogue(this);if(preview)fixture();else{disk=vault.read();account=disk.optJSONObject("account");PresenceState.clear(account);prefs=disk.optJSONObject("prefs");if(prefs==null)prefs=new JSONObject();catalogue.synced=disk.optJSONObject("synced");if(catalogue.synced==null)catalogue.synced=new JSONObject();loadAccountCache();}}catch(Exception e){account=null;notice="Protected storage or catalogue could not be read. Existing files were retained.";}
+try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault(this);catalogue=new Catalogue(this);stats=new Stats(this);if(preview)fixture();else{disk=vault.read();account=disk.optJSONObject("account");PresenceState.clear(account);prefs=disk.optJSONObject("prefs");if(prefs==null)prefs=new JSONObject();catalogue.synced=disk.optJSONObject("synced");if(catalogue.synced==null)catalogue.synced=new JSONObject();loadAccountCache();}}catch(Exception e){account=null;notice="Protected storage or catalogue could not be read. Existing files were retained.";}
  }
  void maintain(){if(preview||!foreground||queueRunning||spoofRunning)return;try{long now=System.currentTimeMillis();maybeMintEventToken(false);if(account!=null&&prefs.optBoolean("autoRefresh",true)&&now-prefs.optLong("lastLibrary")>60000){refresh();prefs.put("lastLibrary",now);save();}if((catalogue.empty()&&now-prefs.optLong("lastEvents")>60000)||(prefs.optBoolean("autoEvents",true)&&now-prefs.optLong("lastEvents")>3600000)){handle("events",new JSONObject());prefs.put("lastEvents",now);save();}}catch(Exception e){notice=safe(e);}try{emit("external",publicState(true),null);}catch(Exception ignored){}}
  void maybeMintEventToken(boolean force)throws Exception{synchronized(stateLock){
@@ -66,8 +66,30 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
  JSONObject selectRow(JSONArray rows,String id)throws Exception{for(int i=0;i<rows.length();i++)if(rows.getJSONObject(i).getString("id").equals(id))return rows.getJSONObject(i);throw new Exception("Achievement is no longer in this title.");}
  void send(JSONObject game,JSONObject row)throws Exception{send(game,row,null);}
  void send(JSONObject game,JSONObject row,String owner)throws Exception{if(owner==null?!foreground:!sessionAllowed())throw new Exception("Session paused; action was not sent.");if(legacy(game))throw new Exception("Legacy achievements are read-only.");if(row.optBoolean("eventBased"))maybeMintEventToken(false);String reason=row.optString("unavailable");if(row.optBoolean("eventBased")&&"Import an event token first.".equals(reason)&&account!=null&&!account.optString("eventToken").isEmpty())reason="";if(!reason.isEmpty())throw new Exception(reason);JSONObject a=auth();if(row.optBoolean("eventBased")){String issued=EventTokenLifetime.expiry(a);if(!issued.isEmpty()&&!Instant.parse(issued).isAfter(Instant.now()))throw new Exception("The event token expired. Sign in on this device to refresh it before sending an event.");}if(owner!=null)Core.sameOwner(owner,a.getString("xuid"));if(Thread.currentThread().isInterrupted())throw new InterruptedException();if(row.optBoolean("eventBased")){
-  for(String payload:catalogue.payloads(game.getString("titleId"),row.getString("id"),a.getString("xuid"))){if((owner==null?!foreground:!sessionAllowed())||Thread.currentThread().isInterrupted())throw new InterruptedException();JSONObject base=new JSONObject(payload).getJSONObject("data").getJSONObject("baseData");if(!row.optString("serviceConfigId").isEmpty()&&!base.getString("serviceConfigId").equalsIgnoreCase(row.getString("serviceConfigId")))throw new Exception("Event mapping service identity differs from this edition.");Map<String,String> h=new HashMap<>();h.put("Content-Type","application/x-json-stream; charset=utf-8");h.put("User-Agent","MSDW");h.put("reliability-mode","standard");h.put("Client-Id","NO_AUTH");h.put("client-version","EUTC-Windows-C++-no-10.0.22621.3296.amd64fre.ni_release.220506-1250-no");h.put("apikey","0890af88a9ed4cc886a14f5e174a2827-9de66c5e-f867-43a8-a7b8-e0ddd481cca4-7548,95c1f21d6cb047a09e7b423c1cb2222e-9965f07b-54fa-498e-9727-9e8d24dec39e-7027");h.put("authxtoken",a.getString("authorization").replaceFirst("(?i)x=[^;]+;","x=-;"));h.put("tickets","\"1\"=\""+Core.token(a.getString("eventToken"),true)+"\"");Core.collectorAck(Net.read("https://v20.events.data.microsoft.com/OneCollector/1.0/","POST",null,null,payload,h,65536));}
+  for(String payload:catalogue.payloads(game.getString("titleId"),row.getString("id"),a.getString("xuid"))){if((owner==null?!foreground:!sessionAllowed())||Thread.currentThread().isInterrupted())throw new InterruptedException();JSONObject base=new JSONObject(payload).getJSONObject("data").getJSONObject("baseData");if(!row.optString("serviceConfigId").isEmpty()&&!base.getString("serviceConfigId").equalsIgnoreCase(row.getString("serviceConfigId")))throw new Exception("Event mapping service identity differs from this edition.");sendCollector(a,payload);}
  }else{String scid=row.getString("serviceConfigId");UUID.fromString(scid);Net.xbox("https://achievements.xboxlive.com/users/xuid("+a.getString("xuid")+")/achievements/"+scid+"/update",a.getString("authorization"),"2","POST",new JSONObject().put("action","progressUpdate").put("serviceConfigId",scid).put("titleId",game.getString("titleId")).put("userId",a.getString("xuid")).put("achievements",new JSONArray().put(new JSONObject().put("id",row.getString("id")).put("percentComplete","100"))));}}
+ void sendCollector(JSONObject a,String payload)throws Exception{Map<String,String> h=new HashMap<>();h.put("Content-Type","application/x-json-stream; charset=utf-8");h.put("User-Agent","MSDW");h.put("reliability-mode","standard");h.put("Client-Id","NO_AUTH");h.put("client-version","EUTC-Windows-C++-no-10.0.22621.3296.amd64fre.ni_release.220506-1250-no");h.put("apikey","0890af88a9ed4cc886a14f5e174a2827-9de66c5e-f867-43a8-a7b8-e0ddd481cca4-7548,95c1f21d6cb047a09e7b423c1cb2222e-9965f07b-54fa-498e-9727-9e8d24dec39e-7027");h.put("authxtoken",a.getString("authorization").replaceFirst("(?i)x=[^;]+;","x=-;"));h.put("tickets","\"1\"=\""+Core.token(a.getString("eventToken"),true)+"\"");Core.collectorAck(Net.read("https://v20.events.data.microsoft.com/OneCollector/1.0/","POST",null,null,payload,h,65536));}
+ JSONObject writeStat(JSONObject p)throws Exception{
+  if(!foreground)throw new Exception("Keep the app open while writing a stat.");
+  String title=Core.numeric(p.getString("title")),name=p.getString("name"),value=p.getString("value");
+  JSONObject a=auth();String owner=a.getString("xuid");
+  if(stats.isEvent(title)){
+   maybeMintEventToken(false);a=auth();Core.sameOwner(owner,a.getString("xuid"));
+   if(a.optString("eventToken").isEmpty())throw new Exception("Import an event token first.");
+   String issued=EventTokenLifetime.expiry(a);
+   if(!issued.isEmpty()&&!Instant.parse(issued).isAfter(Instant.now()))throw new Exception("The event token expired. Sign in on this device to refresh it before sending an event.");
+   for(String payload:stats.eventPayloads(a,title,name,value)){
+    if(!foreground||Thread.currentThread().isInterrupted())throw new InterruptedException();
+    Core.sameOwner(owner,auth().getString("xuid"));
+    sendCollector(a,payload);
+   }
+   notice="Stat submitted. Refresh to verify.";
+   return new JSONObject().put("name",name).put("status","Submitted, refresh to verify");
+  }
+  JSONObject result=stats.writeTitle(a,title,name,value);
+  notice="Stat "+result.optString("status").toLowerCase(java.util.Locale.ROOT)+".";
+  return result;
+ }
  void verifyTransfer(JSONObject qr)throws Exception{if(queueGate.busy()||spoofGate.busy())throw new Exception("Pause sessions before syncing.");JSONObject t=Core.openTransfer(Core.un64(qr.getString("file")),qr.getString("key"),System.currentTimeMillis()/1000);boolean only=Core.eventOnly(t);if(only&&(account==null||!account.getString("xuid").equals(t.getString("xuid"))))throw new Exception("Sign in to the same Xbox account before event-only import.");JSONObject verified=Net.connect(only?auth().getString("authorization"):t.getString("authorization"));if(!verified.getString("xuid").equals(t.getString("xuid")))throw new Exception("Transferred account identity mismatch.");verified.put("eventToken",t.optString("kind").equals("signIn")?(account!=null&&account.optString("xuid").equals(t.getString("xuid"))?account.optString("eventToken"):""):t.optString("eventToken")).put("signInOnly",t.optString("kind").equals("signIn")).put("eventOnly",only).put("expiresAt",t.getLong("expiresAt")).put("authorizationExpiresAt",t.optString("authorizationExpiresAt")).put("loginProfile","PC transfer");pending=verified;notice="Verified "+verified.getString("gamertag")+". Confirm the import.";}
  void acceptQueue(JSONArray incoming,boolean separate,boolean replaceTitle)throws Exception{
   if(incoming.length()==0)return;
@@ -223,6 +245,7 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
     r.append("Sign-in profile: ").append(a==null?"None":a.optString("loginProfile","Manual / none")).append("\n");
     r.append("Event token: ").append(a==null||a.optString("eventToken").isEmpty()?"None saved":"Saved, expiry "+(EventTokenLifetime.expiry(a)==null?"unknown":EventTokenLifetime.expiry(a))).append("\n\n");
     r.append("Catalog revision: ").append(catalogue.revision).append(", ").append(catalogue.ready()).append(" titles with event data\n");
+    r.append("Stats catalog revision: ").append(stats==null?0:stats.revision).append("\n");
     r.append("Event token status: ").append(eventTokenProbeStatus.isEmpty()?"No status yet":eventTokenProbeStatus).append("\n");
     r.append("Spoofing: ").append(spoofStatus).append("\n");
     r.append("Queue: ").append(queueRunning?"Running":"Stopped").append(", ").append(queue.length()).append(" items\n");
@@ -239,6 +262,9 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
    case "lfgSearch":{String scid=p.optString("scid");if(scid.trim().isEmpty())scid=Tools.serviceConfigID(auth(),p.getString("title"));JSONObject found=Tools.lfgSearch(auth(),scid);found.put("scid",scid);return found;}
    case "lfgCreate":{String scid=p.optString("scid");if(scid.trim().isEmpty())scid=Tools.serviceConfigID(auth(),p.getString("title"));return Tools.lfgCreate(auth(),scid,p.getString("description"));}
    case "lfgDelete":return Tools.lfgDelete(auth(),p.getJSONObject("post"));
+   case "statsLoad":return stats.load(auth(),p.getString("title"),false);
+   case "statsRefresh":return stats.load(auth(),p.getString("title"),true);
+   case "statsWrite":return writeStat(p);
    default:throw new Exception("Unknown app action.");
   }
  }

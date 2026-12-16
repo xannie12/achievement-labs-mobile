@@ -196,6 +196,40 @@ public struct XboxService {
         let body: Any? = title.map { ["titles":[["id":$0,"expiration":600,"state":"active","sandbox":"RETAIL"]]] }
         _ = try await request("https://presence-heartbeat.xboxlive.com/users/xuid(\(account.xuid))/devices/current/", authorization: account.authorization, version: "3", method: title == nil ? "DELETE" : "POST", body: body)
     }
+    private func statsPath(_ account: Account, scid: String) throws -> String {
+        guard JSON.numeric(account.xuid), UUID(uuidString: scid) != nil else { throw LabsError.message("Invalid account or service configuration.") }
+        return "https://userstats.xboxlive.com/users/xuid(\(account.xuid))/scids/\(scid)/stats"
+    }
+    /// Every stat userstats holds for this title, used to discover
+    /// title-based stats and to read current values.
+    public func userStats(scid: String, account: Account) async throws -> [UserStatValue] {
+        let data = try await request(try statsPath(account, scid: scid), authorization: account.authorization, version: "2")
+        return try StatsCatalog.parseUserStats(data)
+    }
+    /// One stat's current value and revision. A stat that was never set
+    /// reads as 404, which is a previous revision of zero, not a failure.
+    public func userStat(name: String, scid: String, account: Account) async throws -> (value: String?, revision: Int64) {
+        var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-._~")
+        guard let encoded = name.addingPercentEncoding(withAllowedCharacters: allowed), !encoded.isEmpty else { throw LabsError.message("Invalid stat name.") }
+        do {
+            let data = try await request(try statsPath(account, scid: scid) + "/\(encoded)?include=value,metadata", authorization: account.authorization, version: "2")
+            return try StatsCatalog.parseUserStat(data, name: name)
+        } catch let error as XboxHTTPFailure where error.status == 404 {
+            return (nil, 0)
+        }
+    }
+    /// Title-based stat write: read the current revision, PATCH statswrite,
+    /// then read back. Returns the observed value and whether it already
+    /// matches; an accepted write may not be visible immediately.
+    public func writeTitleStat(name: String, value: StatTypedValue, scid: String, account: Account) async throws -> (observed: String?, verified: Bool) {
+        guard UUID(uuidString: scid) != nil, JSON.numeric(account.xuid) else { throw LabsError.message("Invalid account or service configuration.") }
+        let current = try await userStat(name: name, scid: scid, account: account)
+        let body = StatsCatalog.titleWriteBody(name: name, value: value, previousRevision: current.revision)
+        _ = try await request("https://statswrite.xboxlive.com/stats/users/\(account.xuid)/scids/\(scid)", authorization: account.authorization, version: "4", method: "PATCH", body: body)
+        let readback = try? await userStat(name: name, scid: scid, account: account)
+        let observed = readback?.value
+        return (observed, observed.map { value.matches(observed: $0) } ?? false)
+    }
     public func sendEvent(_ payload: String, account: Account, route: CollectorRoute = .windows) async throws {
         let token = try Tokens.normalize(account.eventToken, event: true)
         var r = URLRequest(url:route.url)

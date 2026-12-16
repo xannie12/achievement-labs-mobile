@@ -6,6 +6,7 @@ struct QueueView: View {
     @EnvironmentObject var appearance:MobileAppearance
     @State private var settings=false
     @State private var queueSearch=""
+    @State private var selectedStat:StatEditorRow?
     private var game:Game? { m.gameForTitle(m.presenceTitle) ?? m.gameForTitle(m.queueTitle) ?? m.nextQueueItem?.game }
     /// View-only filter over the live queue: searching never reorders, edits or removes
     /// hidden items — clearing the search restores the full queue in its original order.
@@ -25,6 +26,7 @@ struct QueueView: View {
                         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),alignment:.top),count:window.size.width >= 650 && window.size.width > window.size.height ? 2 : 1),alignment:.leading,spacing:12) {
                             queueTile
                         }
+                        if let game, m.statsTitleID == game.id, !m.statsRows.isEmpty { statsTile }
                         VStack(alignment:.leading,spacing:10) {
                             HStack { Text("Queue").font(.headline);Spacer();Text(searchingQueue ? "\(visibleQueue.count) of \(m.queue.count) achievements" : "\(m.queue.count) achievements").font(.caption).foregroundStyle(.secondary) }
                             if m.queue.isEmpty { Text("Select achievements from Library, or load reference timing in Session Settings.").font(.subheadline).foregroundStyle(.secondary) }
@@ -43,13 +45,43 @@ struct QueueView: View {
             }.labsPage().navigationTitle("Game Session").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.topBarTrailing) { Button("Session Settings") { settings=true }.font(.caption) } }
             .sheet(isPresented:$settings) { SessionSettingsView() }
+            .sheet(item:$selectedStat) { row in StatEditSheet(row:row) }
             .onAppear {
                 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("--ui-preview=session-settings") { settings=true }
                 #endif
             }
             .task(id:m.queueTitle) { do { try await Task.sleep(nanoseconds:400_000_000);try Task.checkCancellation();await m.lookupTitle(m.queueTitle) } catch {} }
+            .task(id:(game?.id ?? "") + "|" + (m.account?.xuid ?? "")) { if let game { await m.loadStats(game) } }
         }
+    }
+    private var statsTile:some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Text("Stats Editor").font(.headline);Spacer()
+                if m.statsLoading || m.statsWriting { ProgressView().controlSize(.small) }
+                Button("Refresh") { Task { await m.refreshStats() } }
+                    .font(.caption).disabled(m.statsLoading || m.statsWriting)
+            }
+            ForEach(m.statsRows) { row in
+                Button { selectedStat=row } label: {
+                    HStack(spacing:8) {
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(row.definition.displayName).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                            HStack(spacing:8) {
+                                Text(row.currentValue.map { "Current: " + $0 } ?? "Not confirmed")
+                                if let suggested=row.definition.suggestedValue, !suggested.isEmpty { Text("Suggested: " + suggested) }
+                            }.font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength:4)
+                        Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(m.busy || m.running || m.statsWriting)
+                .accessibilityLabel("Edit " + row.definition.displayName)
+                if row.id != m.statsRows.last?.id { Divider() }
+            }
+            if !m.statsStatus.isEmpty { Text(m.statsStatus).font(.caption).foregroundStyle(.secondary) }
+        }.labsTile()
     }
     private var queueTile:some View {
         VStack(alignment:.leading,spacing:10) {
@@ -78,5 +110,79 @@ struct SessionTitleSettings:View {
     @EnvironmentObject var m:MobileModel
     var body:some View {
         Section("Queue tools") { Button("Remove completed items") { Task { await m.removeCompleted() } }.disabled(m.running || m.busy) }
+    }
+}
+/// Edit one stat: enter a value, review old against new, then write. The
+/// suggested value is shown as a hint only and is never filled in.
+struct StatEditSheet:View {
+    @EnvironmentObject var m:MobileModel
+    @Environment(\.dismiss) private var dismiss
+    let row:StatEditorRow
+    @State private var value=""
+    @State private var confirming=false
+    @State private var finished=false
+    @State private var message=""
+    private var typed:StatTypedValue? { try? StatTypedValue.parse(value,type:row.definition.type,current:row.currentValue) }
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:14) {
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(row.definition.displayName).font(.headline)
+                        if row.definition.displayName != row.definition.name { Text(row.definition.name).font(.caption).foregroundStyle(.secondary) }
+                        Text(row.currentValue.map { "Current: " + $0 } ?? "Current value not confirmed").font(.subheadline).foregroundStyle(.secondary)
+                        if let suggested=row.definition.suggestedValue, !suggested.isEmpty {
+                            Text("Suggested: " + suggested).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if finished {
+                        Text(message).font(.subheadline)
+                        Button("Done") { dismiss() }.frame(maxWidth:.infinity).buttonStyle(.borderedProminent).tint(Color(hex:"2E7D52"))
+                    } else if confirming, let typed {
+                        VStack(alignment:.leading,spacing:6) {
+                            Text("Review before writing").font(.subheadline.weight(.semibold))
+                            HStack { Text("Current");Spacer();Text(row.currentValue ?? "Not confirmed").foregroundStyle(.secondary) }
+                            HStack { Text("New");Spacer();Text(typed.display).fontWeight(.semibold) }
+                        }.font(.subheadline)
+                        if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
+                        Button(m.statsWriting ? "Writing" : "Write stat") {
+                            Task {
+                                let accepted=await m.writeStat(row,input:value)
+                                message=m.statsStatus
+                                if accepted { finished=true }
+                            }
+                        }.frame(maxWidth:.infinity).buttonStyle(.borderedProminent).tint(Color(hex:"2E7D52"))
+                        .disabled(m.statsWriting || m.busy || m.running)
+                        Button("Back") { confirming=false;message="" }.frame(maxWidth:.infinity).disabled(m.statsWriting)
+                    } else {
+                        if row.definition.type == .boolean {
+                            HStack(spacing:10) {
+                                ForEach(["true","false"],id:\.self) { option in
+                                    Button(option == "true" ? "True" : "False") { value=option }
+                                        .frame(maxWidth:.infinity)
+                                        .buttonStyle(.bordered)
+                                        .tint(value == option ? Color(hex:"2E7D52") : Color.secondary)
+                                }
+                            }
+                        } else {
+                            TextField("New value",text:$value)
+                                .keyboardType(row.definition.type == .integer ? .numbersAndPunctuation : row.definition.type == .double ? .decimalPad : .default)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .padding(.horizontal,10).padding(.vertical,10)
+                                .background(.quaternary,in:RoundedRectangle(cornerRadius:10))
+                                .accessibilityLabel("New value for " + row.definition.displayName)
+                        }
+                        Text("Enter a " + row.definition.type.label + " value.").font(.caption).foregroundStyle(.secondary)
+                        if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
+                        Button("Review") {
+                            do { _=try StatTypedValue.parse(value,type:row.definition.type,current:row.currentValue);message="";confirming=true }
+                            catch { message=error.localizedDescription }
+                        }.frame(maxWidth:.infinity).buttonStyle(.borderedProminent).tint(Color(hex:"2E7D52"))
+                        .disabled(value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    }
+                }.padding(16).frame(maxWidth:560).frame(maxWidth:.infinity)
+            }.labsPage().navigationTitle("Stats Editor").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Close") { dismiss() }.disabled(m.statsWriting) } }
+        }.presentationDetents([.medium,.large])
     }
 }

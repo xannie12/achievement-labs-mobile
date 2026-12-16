@@ -106,6 +106,18 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     private var generation = UUID()
     @AppStorage("continueQueueInBackground") var continueQueueInBackground = false
     @Published var transportDiagnostics = ""
+    /// Stats Editor (Game Session): rows exist only for a title the signed
+    /// v1 catalog lists with editable stats; anything else shows nothing.
+    @Published var statsRows: [StatEditorRow] = []
+    @Published var statsTitleID = ""
+    @Published var statsLoading = false
+    @Published var statsWriting = false
+    @Published var statsStatus = ""
+    @Published var statsDiagnostics = ""
+    private var statsBundle: StatsTitleBundle?
+    private var statsManifest: StatsManifest?
+    private var statsManifestChecked = Date.distantPast
+    private var statsLoadToken = UUID()
     @Published var checkingConnections = false
     @Published var editingQueueDelay = false
     @AppStorage("continueSpoofInBackground") var continueSpoofInBackground = false
@@ -261,7 +273,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             var next = try await api.connect(token)
             guard version == generation else { return }
             if next.xuid == account?.xuid { next.eventToken = account?.eventToken ?? "" }
-            try saveAccount(next); sessionStatus = rememberSignIn && next.refreshToken != nil ? "Sign-in remembered with automatic renewal." : "Session saved; browser sign-in may be needed when it expires."; generation = UUID(); games = []; rows = []; selectedGame = nil; baseCompleted = []; rowResults = [:]; queue = []; titleDetails = [:]; playedHours = [:]; referenceInfo = ""; loadQueue(); loadCompletion()
+            try saveAccount(next); sessionStatus = rememberSignIn && next.refreshToken != nil ? "Sign-in remembered with automatic renewal." : "Session saved; browser sign-in may be needed when it expires."; generation = UUID(); games = []; rows = []; selectedGame = nil; baseCompleted = []; rowResults = [:]; queue = []; titleDetails = [:]; playedHours = [:]; referenceInfo = ""; clearStats(); loadQueue(); loadCompletion()
             status = "Connected as \(next.gamertag)."
             Task { await maintainOnOpen(forceLibrary:true) }
         } catch { self.error = error.localizedDescription }
@@ -283,7 +295,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         do {
             var next = try await login.complete(redirect)
             if next.xuid == account?.xuid { next.eventToken = account?.eventToken ?? "" }
-            try saveAccount(next); sessionStatus = rememberSignIn && next.refreshToken != nil ? "Sign-in remembered with automatic renewal." : "Session saved; browser sign-in may be needed when it expires."; generation = UUID(); games = []; rows = []; selectedGame = nil; baseCompleted = []; rowResults = [:]; queue = []; titleDetails = [:]; playedHours = [:]; referenceInfo = ""; loadQueue(); loadCompletion()
+            try saveAccount(next); sessionStatus = rememberSignIn && next.refreshToken != nil ? "Sign-in remembered with automatic renewal." : "Session saved; browser sign-in may be needed when it expires."; generation = UUID(); games = []; rows = []; selectedGame = nil; baseCompleted = []; rowResults = [:]; queue = []; titleDetails = [:]; playedHours = [:]; referenceInfo = ""; clearStats(); loadQueue(); loadCompletion()
             status = "Connected as \(next.gamertag). Refresh the library."
             if next.loginProfile != nil, rememberSignIn, next.refreshToken?.isEmpty == false {
                 // Fetch the event token in the background once, right after
@@ -383,7 +395,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         busy = true; defer { busy = false }
         browserLogin = nil; browserPending = false; generation = UUID(); renewalTask?.cancel()
         pauseQueue(); if let queueTask { await queueTask.value }; await stopPresence(); generation = UUID()
-        do { try SecureStore.remove(); await clearMicrosoftCookies(); account = nil; games = []; rows = []; queue = []; queueBook = SavedQueueBook(); pendingQueueItems = []; selectedGame = nil; baseCompleted = []; checkedCompletion = []; savedTotals = [:]; verifiedUnlocked = [:]; verifiedNames = [:]; verifiedPlatforms = [:]; verifiedArt = [:]; titleDetails = [:]; playedHours = [:]; status = "Disconnected." }
+        do { try SecureStore.remove(); await clearMicrosoftCookies(); account = nil; games = []; rows = []; queue = []; queueBook = SavedQueueBook(); pendingQueueItems = []; selectedGame = nil; baseCompleted = []; checkedCompletion = []; savedTotals = [:]; verifiedUnlocked = [:]; verifiedNames = [:]; verifiedPlatforms = [:]; verifiedArt = [:]; titleDetails = [:]; playedHours = [:]; clearStats(); status = "Disconnected." }
         catch { self.error = "Could not remove the Keychain session." }
     }
     func refreshGames() async {
@@ -991,6 +1003,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         } else { lines.append("Account: signed out") }
         lines.append("")
         lines.append("Catalog: \(eventSyncStatus)")
+        if !statsDiagnostics.isEmpty { lines.append("Stats: " + statsDiagnostics) }
         if !sessionStatus.isEmpty { lines.append("Session: \(sessionStatus)") }
         if !eventTokenProbeStatus.isEmpty { lines.append("Event token status: \(eventTokenProbeStatus)") }
         lines.append("")
@@ -1074,6 +1087,195 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         do { try await catalogue.prepare(game.id) { url, limit in try await sync.catalog(url,limit:limit) } }
         catch { eventSyncStatus = "Could not download event data for \(game.name): " + error.localizedDescription }
     }
+    private func clearStats() {
+        statsLoadToken = UUID(); statsRows = []; statsTitleID = ""; statsBundle = nil
+        statsLoading = false; statsWriting = false; statsStatus = ""
+    }
+    /// The verified v1 manifest: the disk cache is re-verified on use, a
+    /// fresh copy is fetched at most hourly, and a failed fetch keeps the
+    /// cached manifest. Throws only when no verified manifest exists.
+    private func loadStatsManifest() async throws -> StatsManifest {
+        let folder = directory.appendingPathComponent("CatalogStats", isDirectory: true)
+        let file = folder.appendingPathComponent("manifest.json"), sig = folder.appendingPathComponent("manifest.json.sig")
+        if statsManifest == nil, let data = try? Data(contentsOf: file), let signature = try? Data(contentsOf: sig) {
+            statsManifest = try? StatsCatalog.manifest(data, signature: signature, minimumRevision: 0)
+        }
+        if statsManifest == nil || Date().timeIntervalSince(statsManifestChecked) > 3600 {
+            statsManifestChecked = Date()
+            do {
+                let sync = PublicSync()
+                let data = try await sync.catalog(StatsCatalog.manifestURL, limit: StatsCatalog.manifestLimit)
+                let signature = try await sync.catalog(StatsCatalog.signatureURL, limit: CatalogFeed.signatureLimit)
+                let verified = try StatsCatalog.manifest(data, signature: signature, minimumRevision: statsManifest?.revision ?? 0)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? signature.write(to: sig, options: .atomic)
+                try? data.write(to: file, options: .atomic)
+                statsManifest = verified
+            } catch {
+                if statsManifest == nil { throw error }
+                statsDiagnostics = "Stats catalog refresh failed; cached manifest retained. " + error.localizedDescription
+            }
+        }
+        guard let manifest = statsManifest else { throw LabsError.message("Stats catalog is unavailable.") }
+        return manifest
+    }
+    private func loadStatsBundle(_ game: Game, entry: StatsManifestEntry) async throws -> StatsTitleBundle {
+        // CatalogStats is separate from the v2 Catalog folder, whose
+        // install() cleanup deletes files it does not list.
+        let folder = directory.appendingPathComponent("CatalogStats", isDirectory: true)
+        let file = folder.appendingPathComponent(String((entry.path ?? "").dropFirst("titles/".count)))
+        if let data = try? Data(contentsOf: file), let bundle = try? StatsCatalog.bundle(game.id, entry: entry, data: data) { return bundle }
+        try? FileManager.default.removeItem(at: file)
+        let data = try await PublicSync().catalog(URL(string: StatsCatalog.base + (entry.path ?? ""))!, limit: StatsCatalog.bundleLimit)
+        let bundle = try StatsCatalog.bundle(game.id, entry: entry, data: data)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: file, options: .atomic)
+        return bundle
+    }
+    /// Loads editable stats for the Game Session title. Unsupported titles
+    /// and catalog failures leave no rows, so the section stays hidden; the
+    /// reason is kept for Settings, then Diagnostics.
+    func loadStats(_ game: Game) async {
+        guard let account, JSON.numeric(game.id), !statsWriting else { return }
+        if statsTitleID == game.id, statsBundle != nil { return }
+        let token = UUID(); statsLoadToken = token; let version = generation
+        statsLoading = true; statsStatus = ""
+        defer { if statsLoadToken == token { statsLoading = false } }
+        func current() -> Bool { statsLoadToken == token && version == generation && self.account?.xuid == account.xuid }
+        do {
+            let manifest = try await loadStatsManifest()
+            guard current() else { return }
+            guard let entry = manifest.statsTitles[game.id] else {
+                statsRows = []; statsBundle = nil; statsTitleID = game.id; return
+            }
+            let bundle = try await loadStatsBundle(game, entry: entry)
+            guard current() else { return }
+            guard let mode = bundle.writeMode else {
+                statsRows = []; statsBundle = nil; statsTitleID = game.id
+                statsDiagnostics = "Stats catalog lists \(game.name) without editable stats."
+                return
+            }
+            var discovered: [UserStatValue] = []
+            var discoveryError: Error?
+            if let scid = bundle.serviceConfigId {
+                do { discovered = try await readWithAccount { try await api.userStats(scid: scid, account: $0) } }
+                catch { discoveryError = error }
+                guard current() else { return }
+            }
+            let values = Dictionary(discovered.map { ($0.name.lowercased(), $0.value) }, uniquingKeysWith: { first, _ in first })
+            var rows: [StatEditorRow]
+            if mode == .event {
+                rows = bundle.eventStats.map { StatEditorRow(titleId: game.id, definition: $0, currentValue: values[$0.name.lowercased()], mode: .event, serviceConfigId: bundle.serviceConfigId) }
+            } else {
+                rows = bundle.stats.map { StatEditorRow(titleId: game.id, definition: $0, currentValue: values[$0.name.lowercased()], mode: .title, serviceConfigId: bundle.serviceConfigId) }
+                let known = Set(rows.map { $0.definition.name.lowercased() })
+                for stat in discovered where !known.contains(stat.name.lowercased()) {
+                    let definition = StatDefinition(name: stat.name, displayName: stat.name, type: StatValueType(raw: stat.type) == .unknown ? StatValueType.inferred(fromCurrent: stat.value) : StatValueType(raw: stat.type))
+                    rows.append(StatEditorRow(titleId: game.id, definition: definition, currentValue: stat.value, mode: .title, serviceConfigId: bundle.serviceConfigId))
+                }
+                rows.sort { $0.definition.displayName.localizedStandardCompare($1.definition.displayName) == .orderedAscending }
+            }
+            guard !rows.isEmpty else {
+                statsRows = []; statsBundle = nil; statsTitleID = game.id
+                if let discoveryError { statsDiagnostics = "Stats discovery failed for \(game.name). " + discoveryError.localizedDescription }
+                return
+            }
+            statsBundle = bundle; statsRows = rows; statsTitleID = game.id
+            if mode == .title, let discoveryError {
+                rememberTransport(discoveryError)
+                statsDiagnostics = "Current stat values could not be read for \(game.name). " + discoveryError.localizedDescription
+                statsStatus = "Current values could not be read. Details are in Settings, then Diagnostics."
+            }
+        } catch {
+            guard current() else { return }
+            statsRows = []; statsBundle = nil
+            rememberTransport(error)
+            statsDiagnostics = "Stats catalog load failed for \(game.name). " + error.localizedDescription
+        }
+    }
+    /// Re-reads current values from userstats for the loaded title.
+    func refreshStats() async {
+        guard account != nil, !statsLoading, !statsWriting, let bundle = statsBundle, let scid = bundle.serviceConfigId else { return }
+        let token = UUID(); statsLoadToken = token; let version = generation; let title = statsTitleID
+        statsLoading = true; defer { if statsLoadToken == token { statsLoading = false } }
+        do {
+            let discovered = try await readWithAccount { try await api.userStats(scid: scid, account: $0) }
+            guard statsLoadToken == token, version == generation, statsTitleID == title else { return }
+            let values = Dictionary(discovered.map { ($0.name.lowercased(), $0.value) }, uniquingKeysWith: { first, _ in first })
+            for index in statsRows.indices {
+                if let value = values[statsRows[index].definition.name.lowercased()] { statsRows[index].currentValue = value }
+            }
+            if bundle.writeMode == .title {
+                let known = Set(statsRows.map { $0.definition.name.lowercased() })
+                for stat in discovered where !known.contains(stat.name.lowercased()) {
+                    let definition = StatDefinition(name: stat.name, displayName: stat.name, type: StatValueType(raw: stat.type) == .unknown ? StatValueType.inferred(fromCurrent: stat.value) : StatValueType(raw: stat.type))
+                    statsRows.append(StatEditorRow(titleId: title, definition: definition, currentValue: stat.value, mode: .title, serviceConfigId: scid))
+                }
+                statsRows.sort { $0.definition.displayName.localizedStandardCompare($1.definition.displayName) == .orderedAscending }
+            }
+            statsStatus = "Values refreshed."
+        } catch {
+            guard statsLoadToken == token, version == generation else { return }
+            rememberTransport(error)
+            statsDiagnostics = "Stat values could not be refreshed. " + error.localizedDescription
+            statsStatus = "Values could not be refreshed. Details are in Settings, then Diagnostics."
+        }
+    }
+    /// Writes one stat. Returns true when Xbox accepted the write; the
+    /// result text is in statsStatus either way.
+    func writeStat(_ row: StatEditorRow, input: String) async -> Bool {
+        guard let account, !busy, !running, !statsWriting, !statsLoading,
+              statsTitleID == row.titleId, let bundle = statsBundle, bundle.titleId == row.titleId,
+              statsRows.contains(where: { $0.id == row.id }) else {
+            statsStatus = "Pause the queue and reload this game before writing a stat."
+            return false
+        }
+        let value: StatTypedValue
+        do { value = try StatTypedValue.parse(input, type: row.definition.type, current: row.currentValue) }
+        catch { statsStatus = error.localizedDescription; return false }
+        let version = generation
+        statsWriting = true; defer { statsWriting = false }
+        do {
+            if row.mode == .event {
+                // Refresh a missing or expired event token first, like the
+                // unlock path; a saved manual token that is still current
+                // is used as-is when renewal is not available.
+                _ = try? await refreshMobileEventToken()
+                guard version == generation, let active = self.account, active.xuid == account.xuid else { throw CancellationError() }
+                guard !active.eventToken.isEmpty else { throw LabsError.message("Sign in on this device to request an event token.") }
+                if let expiry = EventTokenLifetime.expiry(active), expiry <= Date() { throw LabsError.message("The event token expired. Open the app to refresh it before sending an event.") }
+                let bodies = try StatsCatalog.payloads(bundle: bundle, stat: row.definition, value: value, rawInput: input, xuid: active.xuid)
+                for body in bodies {
+                    try Task.checkCancellation()
+                    guard version == generation, self.account?.xuid == account.xuid, !running else { throw CancellationError() }
+                    try await api.sendEvent(body, account: active, route: .windows)
+                }
+                guard version == generation else { return true }
+                statsStatus = "Submitted, refresh to verify"
+            } else {
+                guard let scid = row.serviceConfigId else { throw LabsError.message("This stat has no service configuration.") }
+                let active = try await authorizedAccount()
+                guard version == generation, active.xuid == account.xuid, !running else { throw CancellationError() }
+                let result = try await api.writeTitleStat(name: row.definition.name, value: value, scid: scid, account: active)
+                guard version == generation, statsTitleID == row.titleId else { return true }
+                if let observed = result.observed, let index = statsRows.firstIndex(where: { $0.id == row.id }) {
+                    statsRows[index].currentValue = observed
+                }
+                statsStatus = result.verified ? "Verified." : "Submitted, refresh to verify"
+            }
+            return true
+        } catch is CancellationError {
+            statsStatus = "The stat write was interrupted. Refresh before retrying."
+            return false
+        } catch {
+            guard version == generation else { return false }
+            rememberTransport(error)
+            statsDiagnostics = "Stat write failed for \(row.definition.name). " + error.localizedDescription
+            let message = error.localizedDescription
+            statsStatus = message.hasSuffix("Details are in Settings, then Diagnostics.") ? message : message + " Details are in Settings, then Diagnostics."
+            return false
+        }
+    }
     func importEventPack(_ data: Data) {
         guard !eventsSyncing, !running else { eventSyncStatus = "Pause Auto Unlock before importing event data."; return }
         eventsSyncing = true; defer { eventsSyncing = false }
@@ -1115,7 +1317,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 guard !imported.eventToken.isEmpty else { throw LabsError.message("The PC transfer contains no event token.") }
                 current.eventToken = imported.eventToken; try saveAccount(current)
             } else {
-                try saveAccount(imported); generation = UUID(); games = []; rows = []; queue = []; selectedGame = nil; titleDetails = [:]; playedHours = [:]; loadQueue(); loadCompletion()
+                try saveAccount(imported); generation = UUID(); games = []; rows = []; queue = []; selectedGame = nil; titleDetails = [:]; playedHours = [:]; clearStats(); loadQueue(); loadCompletion()
                 Task { await maintainOnOpen(forceLibrary:true) }
             }
             pendingPCAccount = nil; pcSyncStatus = eventOnly ? "Event token imported; remembered mobile sign-in retained." : "PC account imported. Renewal credentials remain on PC; sync again when this authorization expires."

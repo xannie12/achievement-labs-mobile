@@ -1,0 +1,178 @@
+package org.achievementlabs.mobile;
+import org.junit.*;import static org.junit.Assert.*;import org.json.*;
+import java.io.File;import java.math.BigInteger;import java.net.URL;import java.nio.file.*;
+import java.security.*;import java.security.spec.ECGenParameterSpec;import java.util.*;
+public class StatsTests {
+ static final String SCID7="00000000-0000-0000-0000-000000000007",SCID8="00000000-0000-0000-0000-000000000008";
+ KeyPair keys;File folder;Map<String,byte[]> served=new HashMap<>();
+ List<String> xboxCalls=new ArrayList<>();JSONObject patchBody;String patchVersion,patchUrl;
+ String killsValue="3";long killsRevision=100;
+ JSONObject account;
+
+ @Before public void setup()throws Exception{
+  KeyPairGenerator g=KeyPairGenerator.getInstance("EC");g.initialize(new ECGenParameterSpec("secp256r1"));
+  keys=g.generateKeyPair();CatalogFeed.publicKey=Base64.getEncoder().encodeToString(keys.getPublic().getEncoded());
+  folder=Files.createTempDirectory("stats").toFile();
+  account=new JSONObject().put("xuid","123").put("authorization","XBL3.0 x=1;token");
+ }
+ @After public void restore(){CatalogFeed.publicKey=CatalogFeed.PUBLIC_KEY;}
+
+ byte[] sign(byte[] data)throws Exception{
+  Signature s=Signature.getInstance("SHA256withECDSA");s.initSign(keys.getPrivate());s.update(data);
+  byte[] der=s.sign();int rl=der[3],sl=der[5+rl];byte[] raw=new byte[64];
+  copy(der,4,rl,raw,0);copy(der,6+rl,sl,raw,32);
+  return (Base64.getEncoder().encodeToString(raw)+"\n").getBytes("US-ASCII");
+ }
+ static void copy(byte[] der,int at,int length,byte[] raw,int to){
+  byte[] v=new BigInteger(1,Arrays.copyOfRange(der,at,at+length)).toByteArray();
+  int skip=v.length>32?v.length-32:0;
+  System.arraycopy(v,skip,raw,to+32-(v.length-skip),v.length-skip);
+ }
+
+ static JSONObject request(String event,String scid,String title,String field)throws Exception{
+  String data="{\"baseType\":\"Microsoft.XboxLive.InGame\",\"baseData\":{\"name\":\""+event
+   +"\",\"serviceConfigId\":\""+scid+"\",\"playerSessionId\":\"REPLACESESSIONGUID\",\"titleId\":\""+title
+   +"\",\"userId\":\"REPLACEXUID\",\"ver\":1,\"properties\":{},\"measurements\":{\""+field+"\":\"STATPAYLOADINPUT\"}}}";
+  return new JSONObject()
+   .put("EventName",new JSONObject().put("ReplacementType","Replace").put("Target","REPLACEEVENTNAME").put("Replacement",event))
+   .put("Metadata",new JSONObject().put("ReplacementType","Replace").put("Target","REPLACEMETADATA").put("Replacement","{\"policies\":0}"))
+   .put("Data",new JSONObject().put("ReplacementType","Replace").put("Target","REPLACEDATA").put("Replacement",data));
+ }
+ static byte[] eventBundle()throws Exception{
+  String template="{\"ver\":\"4.0\",\"name\":\"REPLACEEVENTNAME\",\"time\":\"REPLACETIME\","
+   +"\"ext\":{\"utc\":{\"seq\":REPLACESEQ},\"metadata\":REPLACEMETADATA},\"data\":REPLACEDATA}";
+  JSONObject stats=new JSONObject().put("TitleName","Seven").put("ServiceConfigId",SCID7)
+   .put("StatsMode","EventBased").put("StatTemplate",template)
+   .put("Stats",new JSONObject()
+    .put("AddGold.Value",new JSONObject().put("Type","Integer").put("PayloadField","Value")
+     .put("SuggestedValue",22).put("DisplayName","Total Gold [Value]")
+     .put("Request1",request("AddGold",SCID7,"7","Value")))
+    .put("SetName.Id",new JSONObject().put("Type","String").put("PayloadField","Id")
+     .put("SuggestedValue","").put("DisplayName","Name [Id]")
+     .put("Request1",request("SetName",SCID7,"7","Id")))
+    .put("Legacy.Value",new JSONObject().put("Type","Integer").put("PayloadField","Value")
+     .put("SuggestedValue","").put("DisplayName","Legacy [Value]")
+     .put("Request1",legacyRequest())));
+  return Core.utf(new JSONObject().put("titleId","7").put("revision",2).put("data",JSONObject.NULL)
+   .put("template",template).put("stats",stats).toString());
+ }
+ static JSONObject legacyRequest()throws Exception{
+  JSONObject r=request("Legacy",SCID7,"7","Value");
+  JSONObject data=r.getJSONObject("Data");
+  data.put("Replacement",data.getString("Replacement").replace("\"STATPAYLOADINPUT\"","REPLACEVALUE"));
+  return r;
+ }
+ static byte[] titleBundle()throws Exception{
+  JSONObject stats=new JSONObject().put("TitleName","Eight").put("ServiceConfigId",SCID8)
+   .put("StatsMode","Event").put("Stats",new JSONObject());
+  return Core.utf(new JSONObject().put("titleId","8").put("revision",2).put("data",JSONObject.NULL)
+   .put("template","{}").put("stats",stats).toString());
+ }
+ void publish(int revision)throws Exception{
+  JSONObject titles=new JSONObject();
+  for(String[] spec:new String[][]{{"7","Seven"},{"8","Eight"}}){
+   byte[] bundle=spec[0].equals("7")?eventBundle():titleBundle();
+   String sha=Core.hash(bundle),path="titles/"+spec[0]+"."+sha.substring(0,12)+".json";
+   titles.put(spec[0],new JSONObject().put("name",spec[1]).put("path",path)
+    .put("sha256",sha).put("size",bundle.length).put("revision",2));
+   served.put(Stats.BASE+path,bundle);
+  }
+  byte[] manifest=Core.utf(new JSONObject().put("schema",1).put("revision",revision)
+   .put("generatedUtc","2026-12-15T00:00:00Z").put("titles",new JSONObject())
+   .put("statsTitles",titles).toString());
+  served.put(Stats.MANIFEST,manifest);served.put(Stats.SIGNATURE,sign(manifest));
+ }
+ Stats stats(){
+  return new Stats(folder,(url,limit)->{
+   byte[] b=served.get(url);if(b==null)throw new Exception("offline");
+   if(b.length>limit)throw new Exception("too large");return b;
+  },(url,auth,version,method,body)->{
+   xboxCalls.add(method+" "+version+" "+url);
+   if(url.contains("/scids/"+SCID7+"/stats"))
+    return new JSONObject().put("stats",new JSONArray()
+     .put(new JSONObject().put("name","AddGold").put("value",5)));
+   if(url.contains("/scids/"+SCID8+"/stats/Kills")){
+    return new JSONObject().put("name","Kills").put("value",killsValue)
+     .put("metadata",new JSONObject().put("revision",killsRevision));
+   }
+   if(url.contains("/scids/"+SCID8+"/stats"))
+    return new JSONObject().put("stats",new JSONArray()
+     .put(new JSONObject().put("name","Kills").put("value",3).put("type","Integer"))
+     .put(new JSONObject().put("name","Ratio").put("value",1.5).put("type","Double")));
+   if(url.startsWith("https://statswrite.xboxlive.com/")){
+    patchUrl=url;patchVersion=version;patchBody=body;
+    killsValue=body.getJSONObject("stats").getJSONObject("title")
+     .getJSONObject("Kills").getString("value");
+    killsRevision=body.getLong("revision");
+    return new JSONObject();
+   }
+   throw new Net.HttpFailure(404,"HTTP 404");
+  });
+ }
+
+ @Test public void v1PathsArePublicDataWithoutCredentials()throws Exception{
+  assertTrue(Net.publicData(new URL(Stats.MANIFEST)));
+  assertTrue(Net.publicData(new URL(Stats.SIGNATURE)));
+  assertTrue(Net.publicData(new URL(Stats.BASE+"titles/7.0123456789ab.json")));
+  assertFalse(Net.publicData(new URL(Stats.BASE+"titles/7.json")));
+  assertFalse(Net.publicData(new URL("https://achievement-labs.github.io/achievement-labs-catalog/v1/other.json")));
+ }
+
+ @Test public void eventStatsLoadCurrentAndBuildTypedPayloads()throws Exception{
+  publish(2);Stats stats=stats();
+  JSONObject loaded=stats.load(account,"7",false);
+  assertTrue(loaded.getBoolean("supported"));assertEquals("event",loaded.getString("mode"));
+  JSONObject gold=loaded.getJSONArray("stats").getJSONObject(0);
+  assertEquals("AddGold.Value",gold.getString("name"));
+  assertEquals("5",gold.getString("current"));assertEquals("22",gold.getString("suggested"));
+  assertTrue(stats.isEvent("7"));assertFalse(stats.isEvent("8"));
+  List<String> payloads=stats.eventPayloads(account,"7","AddGold.Value","42");
+  assertEquals(1,payloads.size());
+  assertTrue(payloads.get(0).contains("\"Value\":42"));
+  assertFalse(payloads.get(0).contains("STATPAYLOADINPUT"));
+  assertFalse(payloads.get(0).contains("REPLACE"));
+  assertEquals("7",new JSONObject(payloads.get(0)).getJSONObject("data")
+   .getJSONObject("baseData").getString("titleId"));
+  assertTrue(stats.eventPayloads(account,"7","Legacy.Value","7").get(0).contains("\"Value\":7"));
+  String named=stats.eventPayloads(account,"7","SetName.Id","a\"b").get(0);
+  assertTrue(named.contains("\"Id\":\"a\\\"b\""));
+  try{stats.eventPayloads(account,"7","AddGold.Value","1.5");fail("Integer stat must reject decimals");}
+  catch(Exception expected){assertEquals("Enter a whole number.",expected.getMessage());}
+ }
+
+ @Test public void titleStatsDiscoverWriteAndReadBack()throws Exception{
+  publish(2);Stats stats=stats();
+  JSONObject loaded=stats.load(account,"8",false);
+  assertTrue(loaded.getBoolean("supported"));assertEquals("title",loaded.getString("mode"));
+  assertEquals(2,loaded.getJSONArray("stats").length());
+  assertEquals("Kills",loaded.getJSONArray("stats").getJSONObject(0).getString("name"));
+  assertEquals("3",loaded.getJSONArray("stats").getJSONObject(0).getString("current"));
+  JSONObject result=stats.writeTitle(account,"8","Kills","12");
+  assertEquals("Verified",result.getString("status"));assertEquals("12",result.getString("current"));
+  assertEquals("4",patchVersion);
+  assertEquals("https://statswrite.xboxlive.com/stats/users/123/scids/"+SCID8,patchUrl);
+  assertEquals("http://stats.xboxlive.com/2017-1/schema#",patchBody.getString("$schema"));
+  assertEquals(100,patchBody.getLong("previousRevision"));
+  assertTrue(patchBody.getLong("revision")>100);
+  assertEquals("12",patchBody.getJSONObject("stats").getJSONObject("title")
+   .getJSONObject("Kills").getString("value"));
+  try{stats.writeTitle(account,"8","NotAStat","1");fail("Undiscovered stat must not write");}
+  catch(Exception expected){assertTrue(expected.getMessage().contains("cannot be edited"));}
+ }
+
+ @Test public void unsupportedCacheAndRollback()throws Exception{
+  publish(2);Stats stats=stats();
+  assertFalse(stats.load(account,"9",false).getBoolean("supported"));
+  assertTrue(stats.load(account,"8",false).getBoolean("supported"));
+  // Cached manifest and bundle keep working with no network.
+  served.clear();Stats offline=stats();
+  assertTrue(offline.load(account,"8",false).getBoolean("supported"));
+  assertEquals(2,offline.revision);
+  // A signed but older manifest is rejected in favour of the cached one.
+  publish(1);offline.manifest(true);assertEquals(2,offline.revision);
+  // A bundle that does not match the signed entry is rejected.
+  JSONObject entry=new JSONObject().put("sha256","0".repeat(64)).put("size",3);
+  try{Stats.parseBundle("8",entry,Core.utf("{}"));fail("Mismatched bundle must be rejected");}
+  catch(Exception expected){assertTrue(expected.getMessage().contains("signed catalog"));}
+ }
+}

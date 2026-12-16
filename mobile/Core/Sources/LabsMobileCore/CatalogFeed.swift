@@ -36,9 +36,17 @@ public enum CatalogFeed {
     static let titlePath = #"^titles/[0-9]{1,10}\.[0-9a-f]{12}\.json$"#
 
     public static func allowed(_ url: URL) -> Bool {
-        guard url.scheme == "https", url.host == "achievement-labs.github.io", url.user == nil, url.query == nil, url.path.hasPrefix(root) else { return false }
-        let rest = String(url.path.dropFirst(root.count))
-        return rest == "index.json" || rest == "index.json.sig" || rest.range(of:titlePath,options:.regularExpression) != nil
+        guard url.scheme == "https", url.host == "achievement-labs.github.io", url.user == nil, url.query == nil else { return false }
+        if url.path.hasPrefix(root) {
+            let rest = String(url.path.dropFirst(root.count))
+            return rest == "index.json" || rest == "index.json.sig" || rest.range(of:titlePath,options:.regularExpression) != nil
+        }
+        // The signed v1 stats catalog (StatsCatalog) shares the host and key.
+        if url.path.hasPrefix(StatsCatalog.root) {
+            let rest = String(url.path.dropFirst(StatsCatalog.root.count))
+            return rest == "manifest.json" || rest == "manifest.json.sig" || rest.range(of:titlePath,options:.regularExpression) != nil
+        }
+        return false
     }
     /// The catalog signs with IEEE P1363 (32-byte r || 32-byte s), base64 with a trailing newline (tools/sign.py).
     public static func verify(_ data: Data, signature: Data) -> Bool {
