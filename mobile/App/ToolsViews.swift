@@ -295,14 +295,11 @@ struct LFGView: View {
 struct SocialCleanupView: View {
     @EnvironmentObject var m: MobileModel
     @State private var counts: [SocialList: Int] = [:]
-    @State private var pending: SocialList?
+    @State private var pendingClear: SocialList?
     @State private var status = ""
     @State private var working = false
     var body: some View {
         Form {
-            Section {
-                Text("Clearing a list is permanent.").font(.caption).foregroundStyle(.secondary)
-            }
             Section("Your lists") {
                 Button("Load counts") {
                     working = true
@@ -317,31 +314,151 @@ struct SocialCleanupView: View {
                 }.disabled(working || m.account == nil)
                 ForEach(SocialList.allCases) { list in
                     HStack {
-                        Text(list.rawValue)
-                        Spacer()
-                        if let count = counts[list] { Text("\(count)").foregroundStyle(.secondary) }
-                        Button("Clear", role: .destructive) { pending = list }.disabled(working || m.account == nil || (counts[list] ?? 0) == 0)
+                        NavigationLink { SocialListView(list: list) } label: {
+                            HStack {
+                                Text(list.rawValue)
+                                Spacer()
+                                if let count = counts[list] { Text(count.formatted()).foregroundStyle(.secondary) }
+                            }
+                        }
+                        Button("Clear", role: .destructive) { pendingClear = list }
+                            .disabled(working || m.account == nil || counts[list] == 0)
                     }
                 }
             }
             if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
             if m.account == nil { Section { Text("Sign in first.").font(.caption).foregroundStyle(.secondary) } }
-        }.navigationTitle("Delete All Friends").navigationBarTitleDisplayMode(.inline).labsPage()
-        .confirmationDialog("Clear this list?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
-            Button("Delete all \(pending?.rawValue ?? "")", role: .destructive) {
-                guard let list = pending else { return }
-                pending = nil; working = true
+        }.navigationTitle("Friends and followers").navigationBarTitleDisplayMode(.inline).labsPage()
+        .confirmationDialog("Clear this list?", isPresented: Binding(get: { pendingClear != nil }, set: { if !$0 { pendingClear = nil } }), titleVisibility: .visible) {
+            Button("Remove all \(pendingClear?.rawValue ?? "")", role: .destructive) {
+                guard let list = pendingClear else { return }
+                pendingClear = nil; working = true
                 Task {
                     if let removed = await m.runTool({ account, api in try await SocialCleanup(service: api).removeAll(of: list, account: account) }) {
-                        status = "Removed \(removed) from \(list.rawValue). Reload counts to verify."
+                        status = "Removed \(removed.formatted()) from \(list.rawValue). Reload counts to verify."
                         counts[list] = nil
                     }
                     working = false
                 }
             }
-            Button("Cancel", role: .cancel) { pending = nil }
+            Button("Cancel", role: .cancel) { pendingClear = nil }
         } message: {
-            if let pending { Text("This permanently removes every \(pending.rawValue.lowercased()) entry shown (\(counts[pending] ?? 0)). The other two lists are not touched.") }
+            if let pendingClear {
+                Text("This permanently removes \(counts[pendingClear].map { "all \($0.formatted()) people" } ?? "everyone") on your \(pendingClear.rawValue) list. The other lists are not touched. This cannot be undone.")
+            }
+        }
+    }
+}
+
+struct SocialListView: View {
+    @EnvironmentObject var m: MobileModel
+    let list: SocialList
+    @State private var people: [SocialPerson] = []
+    @State private var total: Int?
+    @State private var nextSkip = 0
+    @State private var hasMore = true
+    @State private var loaded = false
+    @State private var working = false
+    @State private var pendingRemove: SocialPerson?
+    @State private var pendingClear = false
+    @State private var status = ""
+    var body: some View {
+        Form {
+            Section {
+                if !loaded {
+                    Button("Load \(list.rawValue.lowercased())") { loadMore(reset: true) }
+                        .disabled(working || m.account == nil)
+                } else if people.isEmpty {
+                    Text("Nobody on this list.").font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(people) { person in
+                    HStack(spacing: 12) {
+                        GameArt(url: person.gamerpic, size: 40).clipShape(Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(person.gamertag.isEmpty ? "XUID \(person.xuid)" : person.gamertag)
+                            if !person.gamertag.isEmpty {
+                                Text("XUID \(person.xuid)").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Button("Remove", role: .destructive) { pendingRemove = person }
+                            .disabled(working)
+                    }
+                }
+                if loaded && hasMore {
+                    Button(working ? "Loading..." : "Load more") { loadMore(reset: false) }
+                        .disabled(working)
+                }
+                if loaded, let total {
+                    Text("Showing \(people.count.formatted()) of \(total.formatted()).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if loaded && !people.isEmpty {
+                Section {
+                    Button("Remove all \(list.rawValue.lowercased())", role: .destructive) { pendingClear = true }
+                        .disabled(working)
+                }
+            }
+            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
+            if m.account == nil { Section { Text("Sign in first.").font(.caption).foregroundStyle(.secondary) } }
+        }.navigationTitle(list.rawValue).navigationBarTitleDisplayMode(.inline).labsPage()
+        .confirmationDialog("Remove this person?", isPresented: Binding(get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } }), titleVisibility: .visible) {
+            Button("Remove \(pendingRemove?.gamertag.isEmpty == false ? pendingRemove!.gamertag : "person")", role: .destructive) {
+                guard let person = pendingRemove else { return }
+                pendingRemove = nil; working = true
+                Task {
+                    let done = await m.runTool { account, api -> Bool in
+                        try await SocialCleanup(service: api).remove(person, account: account)
+                        return true
+                    }
+                    if done == true {
+                        people.removeAll { $0.xuid == person.xuid }
+                        if let total { self.total = max(0, total - 1) }
+                        status = "Removed \(person.gamertag.isEmpty ? person.xuid : person.gamertag)."
+                    }
+                    working = false
+                }
+            }
+            Button("Cancel", role: .cancel) { pendingRemove = nil }
+        } message: {
+            if let pendingRemove {
+                Text("Remove \(pendingRemove.gamertag.isEmpty ? "XUID \(pendingRemove.xuid)" : pendingRemove.gamertag) from your \(list.rawValue) list? This cannot be undone.")
+            }
+        }
+        .confirmationDialog("Clear this list?", isPresented: $pendingClear, titleVisibility: .visible) {
+            Button("Remove all \(list.rawValue.lowercased())", role: .destructive) {
+                pendingClear = false; working = true
+                Task {
+                    if let removed = await m.runTool({ account, api in try await SocialCleanup(service: api).removeAll(of: list, account: account) }) {
+                        status = "Removed \(removed.formatted()) from \(list.rawValue)."
+                        people = []; total = 0; hasMore = false
+                    }
+                    working = false
+                }
+            }
+            Button("Cancel", role: .cancel) { pendingClear = false }
+        } message: {
+            Text("This permanently removes \(total.map { "all \($0.formatted()) people" } ?? "everyone") on your \(list.rawValue) list. This cannot be undone.")
+        }
+    }
+    private func loadMore(reset: Bool) {
+        working = true
+        Task {
+            let skip = reset ? 0 : nextSkip
+            if let page = await m.runTool({ account, api in try await SocialCleanup(service: api).page(of: list, skip: skip, account: account) }) {
+                if reset { people = page.people } else {
+                    let known = Set(people.map(\.xuid))
+                    people += page.people.filter { !known.contains($0.xuid) }
+                }
+                if let pageTotal = page.total { total = pageTotal }
+                nextSkip = page.nextSkip
+                hasMore = page.hasMore
+                loaded = true
+                if page.people.isEmpty && page.hasMore { status = "No \(list.rawValue.lowercased()) in this batch. Load more to keep looking." }
+                else { status = "" }
+            }
+            working = false
         }
     }
 }

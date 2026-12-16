@@ -257,6 +257,8 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
    case "identityLookup":return Tools.identityLookup(auth(),p.getString("query"));
    case "storeConvert":return Tools.storeConvert(p.getString("query"),p.optBoolean("byProduct",true));
    case "socialCount":return Tools.socialCount(auth(),p.getString("list"));
+   case "socialPage":return Tools.socialPage(auth(),p.getString("list"),p.optInt("skip",0));
+   case "socialRemoveOne":return Tools.socialRemoveOne(auth(),p.getString("list"),p.getString("xuid"));
    case "socialRemoveAll":return Tools.socialRemoveAll(auth(),p.getString("list"));
    case "titleList":return Tools.titleList(auth(),p.optString("xuid"));
    case "lfgSearch":{String scid=p.optString("scid");if(scid.trim().isEmpty())scid=Tools.serviceConfigID(auth(),p.getString("title"));JSONObject found=Tools.lfgSearch(auth(),scid);found.put("scid",scid);return found;}

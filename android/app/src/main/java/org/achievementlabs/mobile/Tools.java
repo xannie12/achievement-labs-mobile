@@ -50,33 +50,99 @@ final class Tools {
   if(found.length()==0)throw new Exception(byProduct?"No Xbox Title ID is published for that product ID.":"No Store product is published for that Title ID.");
   return new JSONObject().put("results",found);
  }
- static List<String> socialMembers(JSONObject account,String list)throws Exception{
-  String url=list.equals("followers")?"https://peoplehub.xboxlive.com/users/me/people/followers"
+ static final int SOCIAL_PAGE=100;
+ static boolean socialListOk(String list){return list.equals("friends")||list.equals("following")||list.equals("followers");}
+ static JSONObject socialRawPage(JSONObject account,String list,int skip)throws Exception{
+  String base=list.equals("followers")?"https://peoplehub.xboxlive.com/users/me/people/followers"
    :"https://peoplehub.xboxlive.com/users/me/people/social";
-  JSONArray people=Net.xbox(url,auth(account),"2","GET",null).optJSONArray("people");
-  List<String> out=new ArrayList<>();
-  if(people==null)return out;
-  for(int i=0;i<people.length();i++){JSONObject p=people.getJSONObject(i);
-   String xuid=p.optString("xuid");if(!xuid.matches("[0-9]+"))continue;
-   boolean following=p.optBoolean("isFollowingCaller"),followed=p.optBoolean("isFollowedByCaller");
-   if(list.equals("followers")||(list.equals("friends")&&following&&followed)||(list.equals("following")&&following&&!followed))out.add(xuid);}
-  return out;
- }
+  return Net.xbox(base+"?maxItems="+SOCIAL_PAGE+"&skipItems="+Math.max(0,skip),auth(account),"2","GET",null);}
+ static long socialTotal(JSONObject root){
+  for(String key:new String[]{"totalCount","totalPeopleCount","peopleCount","totalItems","count"}){
+   Object v=root.opt(key);
+   if(v instanceof Number)return ((Number)v).longValue();
+   if(v instanceof String){try{return Long.parseLong((String)v);}catch(Exception ignored){}}}
+  JSONObject summary=root.optJSONObject("recommendationSummary");
+  return summary==null?-1:socialTotal(summary);}
+ static JSONObject socialPerson(JSONObject p,String list){
+  String xuid=p.optString("xuid");if(!xuid.matches("[0-9]+"))return null;
+  boolean following=p.optBoolean("isFollowingCaller"),followed=p.optBoolean("isFollowedByCaller");
+  if(list.equals("friends")&&!(following&&followed))return null;
+  if(list.equals("following")&&!(following&&!followed))return null;
+  String tag=p.optString("gamertag");
+  if(tag.isEmpty())tag=p.optString("modernGamertag");
+  if(tag.isEmpty())tag=p.optString("uniqueModernGamertag");
+  if(tag.isEmpty())tag=p.optString("displayName");
+  String pic=p.optString("displayPicRaw");
+  if(pic.isEmpty())pic=p.optString("gamerpic");
+  if(pic.isEmpty())pic=p.optString("displayPicUrlRaw");
+  try{return new JSONObject().put("xuid",xuid).put("gamertag",tag).put("gamerpic",pic);}
+  catch(Exception e){return null;}}
+ static JSONObject socialPage(JSONObject account,String list,int skip)throws Exception{
+  if(!socialListOk(list))throw new Exception("Unknown list.");
+  JSONObject root=socialRawPage(account,list,skip);
+  JSONArray raw=root.optJSONArray("people");
+  int rawCount=raw==null?0:raw.length();
+  JSONArray people=new JSONArray();
+  if(raw!=null)for(int i=0;i<raw.length();i++){JSONObject person=socialPerson(raw.getJSONObject(i),list);if(person!=null)people.put(person);}
+  long total=socialTotal(root);
+  int nextSkip=skip+rawCount;
+  boolean hasMore=rawCount>0&&(total>=0?nextSkip<total:rawCount>=SOCIAL_PAGE);
+  JSONObject out=new JSONObject().put("list",list).put("people",people)
+   .put("nextSkip",nextSkip).put("hasMore",hasMore);
+  if(total>=0)out.put("total",total);
+  return out;}
  static JSONObject socialCount(JSONObject account,String list)throws Exception{
-  if(!list.equals("friends")&&!list.equals("following")&&!list.equals("followers"))throw new Exception("Unknown list.");
-  return new JSONObject().put("list",list).put("count",socialMembers(account,list).size());
- }
+  if(!socialListOk(list))throw new Exception("Unknown list.");
+  JSONObject first=socialPage(account,list,0);
+  if(list.equals("followers")&&first.has("total"))
+   return new JSONObject().put("list",list).put("count",first.getLong("total"));
+  Set<String> seen=new HashSet<>();
+  JSONArray people=first.getJSONArray("people");
+  for(int i=0;i<people.length();i++)seen.add(people.getJSONObject(i).getString("xuid"));
+  JSONObject current=first;int pages=1;
+  while(current.optBoolean("hasMore")&&pages<200){
+   current=socialPage(account,list,current.getInt("nextSkip"));
+   JSONArray rows=current.getJSONArray("people");
+   for(int i=0;i<rows.length();i++)seen.add(rows.getJSONObject(i).getString("xuid"));
+   pages++;
+   if(list.equals("followers")&&!current.has("total")&&pages>=2)break;}
+  if(list.equals("followers")&&current.has("total"))
+   return new JSONObject().put("list",list).put("count",current.getLong("total"));
+  return new JSONObject().put("list",list).put("count",seen.size());}
+ static void socialRemoveChunk(JSONObject account,List<String> xuids)throws Exception{
+  JSONArray chunk=new JSONArray();for(String xuid:xuids)chunk.put(xuid);
+  Net.xbox("https://social.xboxlive.com/bulk/users/me/people/friends/v2?method=remove",auth(account),"2","POST",new JSONObject().put("xuids",chunk));}
+ static JSONObject socialRemoveOne(JSONObject account,String list,String xuid)throws Exception{
+  if(!socialListOk(list))throw new Exception("Unknown list.");
+  socialRemoveChunk(account,Collections.singletonList(Core.numeric(xuid.trim())));
+  return new JSONObject().put("list",list).put("removed",1).put("xuid",xuid.trim());}
  static JSONObject socialRemoveAll(JSONObject account,String list)throws Exception{
-  if(!list.equals("friends")&&!list.equals("following")&&!list.equals("followers"))throw new Exception("Unknown list.");
-  List<String> all=socialMembers(account,list);int removed=0;
-  for(int start=0;start<all.size();start+=10){
-   JSONArray chunk=new JSONArray();
-   for(String xuid:all.subList(start,Math.min(start+10,all.size())))chunk.put(xuid);
-   Net.xbox("https://social.xboxlive.com/bulk/users/me/people/friends/v2?method=remove",auth(account),"2","POST",new JSONObject().put("xuids",chunk));
-   removed+=chunk.length();
-   if(start+10<all.size())Thread.sleep(2000);}
-  return new JSONObject().put("list",list).put("removed",removed);
- }
+  if(!socialListOk(list))throw new Exception("Unknown list.");
+  int removed=0;
+  for(int guard=0;guard<100000;guard++){
+   JSONObject current=socialPage(account,list,0);
+   JSONArray people=current.getJSONArray("people");
+   if(people.length()==0){
+    if(!list.equals("followers")){
+     // Social page one may hold only the other list; collect all matches, then remove.
+     List<String> all=new ArrayList<>();Set<String> seen=new HashSet<>();
+     JSONObject walk=current;int pages=0;
+     while(walk.optBoolean("hasMore")&&pages<200){
+      walk=socialPage(account,list,walk.getInt("nextSkip"));pages++;
+      JSONArray rows=walk.getJSONArray("people");
+      for(int i=0;i<rows.length();i++){String x=rows.getJSONObject(i).getString("xuid");if(seen.add(x))all.add(x);}}
+     for(int start=0;start<all.size();start+=10){
+      socialRemoveChunk(account,all.subList(start,Math.min(start+10,all.size())));
+      removed+=Math.min(10,all.size()-start);
+      if(start+10<all.size())Thread.sleep(2000);}}
+    break;}
+   List<String> xuids=new ArrayList<>();
+   for(int i=0;i<people.length();i++)xuids.add(people.getJSONObject(i).getString("xuid"));
+   for(int start=0;start<xuids.size();start+=10){
+    socialRemoveChunk(account,xuids.subList(start,Math.min(start+10,xuids.size())));
+    removed+=Math.min(10,xuids.size()-start);
+    Thread.sleep(2000);}}
+  return new JSONObject().put("list",list).put("removed",removed);}
  static String scidValue(JSONObject title,JSONObject detail){
   String direct=title.optString("serviceConfigId");
   if(direct.isEmpty()&&title.opt("scid") instanceof String)direct=title.optString("scid");
