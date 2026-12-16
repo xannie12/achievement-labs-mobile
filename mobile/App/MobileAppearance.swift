@@ -159,7 +159,6 @@ struct AppearanceSettings:View {
             Slider(value:$a.dim,in:0...0.85).accessibilityLabel("Background dimming")
             LabeledContent("Background blur",value:"\(Int(a.artBlur)) px")
             Slider(value:$a.artBlur,in:0...40).accessibilityLabel("Background blur")
-            Text("Automatically prefers Microsoft Store poster art in tall windows and hero art in wide windows, including iPad Split View. Uses the closest available image when needed. Turn Fit off to fill the window.").font(.caption).foregroundStyle(.secondary)
         }
         Section("Liquid glass") {
             Toggle("Enable liquid glass",isOn:$a.glass)

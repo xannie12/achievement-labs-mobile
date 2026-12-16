@@ -207,7 +207,6 @@ struct SessionSettingsView: View {
                     if let game = m.gameForTitle(m.queueTitle) { GameHeader(game:game) }
                     Button("Build timing queue",systemImage:"clock.arrow.circlepath") { build() }.disabled(m.running || m.busy || m.account == nil || m.referenceGamertag.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !JSON.numeric(m.queueTitle))
                     if !m.referenceInfo.isEmpty { Text(m.referenceInfo).font(.caption).foregroundStyle(.secondary) }
-                    Text("Uses intervals between the reference profile’s visible unlocks. Review the queue before starting; it does not copy past dates.").font(.caption2).foregroundStyle(.secondary)
                 }
                 Section {
                     DisclosureGroup("Queue options",isExpanded:$options) {
@@ -216,7 +215,7 @@ struct SessionSettingsView: View {
                         Toggle("Notify on completion",isOn:$m.notifyCompletion)
                         Stepper("New item: \((m.queueDelay / 60).formatted()) min",value:Binding(get:{m.queueDelay / 60},set:{m.queueDelay=$0*60}),in:0...525600,step:1)
                         Button("Save queue delays") { m.saveQueue() }.disabled(m.running)
-                        Text(m.continueQueueInBackground ? "Background continuation is experimental. iOS can pause it; long delays may expire. Refresh Xbox to verify progress." : "Queues pause when you leave the app. Refresh achievements to verify accepted requests.").font(.caption2).foregroundStyle(.secondary)
+                        Text(m.continueQueueInBackground ? "iOS can pause background continuation." : "Queues pause when you leave the app.").font(.caption2).foregroundStyle(.secondary)
                     }
                 }.font(.subheadline)
                 Section {
@@ -239,7 +238,7 @@ struct SessionSettingsView: View {
                             Button("Delete saved queue",role:.destructive) { deletingOwner = m.account?.xuid ?? ""; deletingSaved = saved }.font(.caption).buttonStyle(.borderless).disabled(m.running || m.busy)
                         }
                     }
-                    Text("To sync: Export queue sync file → copy the JSON file to your other device → Import queue sync file there while signed into the same account. This is a manual transfer; loading requires Start.").font(.caption2).foregroundStyle(.secondary)
+                    Text("Import on your other device while signed into the same account.").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }.scrollDismissesKeyboard(.interactively).listSectionSpacing(4).navigationTitle("Session Settings").navigationBarTitleDisplayMode(.inline).labsPage()
@@ -371,7 +370,6 @@ struct SettingsView: View {
                     Text(m.account?.gamertag ?? "Not connected")
                     if let profile = m.account?.loginProfile { Text("Current session: " + profile).font(.caption).foregroundStyle(.secondary) }
                     Picker("Sign-in profile",selection:$m.loginProfile) { ForEach(LoginProfile.allCases) { Text($0.rawValue).tag($0.rawValue) } }.disabled(m.busy || m.running || m.presenceRunning)
-                    Text("Profile changes apply when you sign in again.").font(.caption2).foregroundStyle(.secondary)
                     Toggle("Remember sign-in",isOn:$m.rememberSignIn).disabled(m.busy || m.refreshingSignIn || m.running || m.presenceRunning).onChange(of:m.rememberSignIn) { _,_ in Task { await m.updateRememberSignIn() } }
                     Picker("Sign-in browser",selection:$m.signInBrowser) { Text("In app").tag("In app"); Text("Safari").tag("Safari") }.disabled(m.busy || m.refreshingSignIn)
                     Button("Sign in with Microsoft",systemImage:"person.crop.circle.badge.checkmark") {
@@ -382,39 +380,35 @@ struct SettingsView: View {
                     }.disabled(m.busy || m.refreshingSignIn || m.running || m.presenceRunning)
                     if !m.sessionStatus.isEmpty { Text(m.sessionStatus).font(.caption).foregroundStyle(.secondary) }
                     if m.account?.refreshToken != nil && m.rememberSignIn { Button("Renew remembered sign-in") { Task { await m.renewSignIn() } }.disabled(m.busy || m.refreshingSignIn || m.running || m.presenceRunning) }
-                    Text("Remembering stores renewal credentials in this device’s Keychain, not your password. Sign in once after this update to enable renewal. For incorrect password suggestions in the webpage, try Safari or choose your Microsoft account from Passwords.").font(.caption2).foregroundStyle(.secondary)
                     DisclosureGroup("Safari / manual sign-in",isExpanded:$advanced) {
                     Button("Sign in using Safari") { if let url = m.beginBrowserLogin() { signInURL = ""; openURL(url) } }.disabled(m.busy || m.running || m.presenceRunning)
                     if m.browserPending {
-                        Text("Sign in in the browser. On the final page, copy the entire address from the address bar, return here and paste it below. The final page may be blank. Never share this URL.").font(.caption)
+                        Text("Copy the final page address and paste it below. Never share it.").font(.caption)
                         SecureField("Paste final sign-in URL", text: $signInURL).textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled()
                         Button("Finish browser sign-in") { let value = signInURL; signInURL = ""; Task { await m.finishBrowserLogin(value) } }.disabled(signInURL.isEmpty || m.busy)
                         Button("Cancel sign-in", role: .cancel) { signInURL = ""; m.cancelBrowserLogin() }.disabled(m.busy)
                     }
                     SecureField("Paste Xbox authorization",text: $authorization).textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("Connect account") { Task { await m.connect(authorization); authorization = "" } }.disabled(authorization.isEmpty || m.busy || m.running || m.presenceRunning)
-                    Text("Use the full Xbox authorization starting XBL3.0 x=…;… . The account is checked with Xbox before saving. Manual authorization is an advanced alternative to browser sign-in. The event token below is separate from account authorization.").font(.caption).foregroundStyle(.secondary)
+                    Text("Paste the full authorization starting XBL3.0 x=…;…").font(.caption).foregroundStyle(.secondary)
                     }
                     if m.account != nil { Button("Disconnect",role: .destructive) { Task { await m.disconnect() } }.disabled(m.busy) }
                 }
                 Section("Event token") {
                     Button("Refresh event token now") { Task { await m.testMobileEventToken() } }.disabled(m.account == nil || m.busy || m.refreshingSignIn || m.running || m.presenceRunning)
-                    Text(m.eventTokenProbeStatus.isEmpty ? "After Xbox iOS browser sign-in with Remember sign-in enabled, the app requests an event token automatically on opening and before event actions. This button requests a fresh one now. An existing token is kept if issuance fails." : m.eventTokenProbeStatus).font(.caption).foregroundStyle(.secondary)
+                    if !m.eventTokenProbeStatus.isEmpty { Text(m.eventTokenProbeStatus).font(.caption).foregroundStyle(.secondary) }
                     TimelineView(.periodic(from:Date(),by:60)) { context in Text(EventTokenLifetime.status(m.account,at:context.date)).font(.caption).foregroundStyle(.secondary) }
-                    Text("Issued expiry is supplied by Xbox. A token can be rejected earlier; an unknown expiry does not mean it is valid.").font(.caption2).foregroundStyle(.secondary)
-                    DisclosureGroup("Manual / PC token") {
+                    DisclosureGroup("Manual token") {
                     if reveal { TextField("Paste event token",text: $eventToken).textInputAutocapitalization(.never).autocorrectionDisabled() } else { SecureField("Paste event token",text: $eventToken).textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled() }
                     Toggle("Show token", isOn: $reveal)
                     Button("Save event token") { m.saveEventToken(eventToken); eventToken = m.account?.eventToken ?? "" }.disabled(m.account == nil || eventToken.isEmpty || m.running || m.busy)
                     Button("Remove event token",role: .destructive) { m.removeEventToken(); eventToken = "" }.disabled(m.account == nil || m.running || m.busy)
                     }
-                    Text("Stored in the iOS Keychain for this device. Changing accounts clears the previous account's event token from the active session. Retrieval from other apps is not available.").font(.caption).foregroundStyle(.secondary)
                 }
     }
     @ViewBuilder private var librarySettings: some View {
                 Section("Appearance") { Toggle("Show Mythic for base completion", isOn: $m.showMythic); Toggle("Highlight 100% completed games", isOn: $m.highlightCompleted) }
                 Section("Completion indicators") {
-                    Text("Mythic is the same local base-completion marker as desktop. The profile count includes verified base completions and titles with every achievement unlocked; it can increase after scanning.").font(.caption).foregroundStyle(.secondary)
                     Text("Checked \(m.checkedCompletion.count) of \(m.games.count) titles").font(.caption)
                     Button("Scan unchecked titles, one at a time") { Task { await m.scanCompletion() } }.disabled(m.account == nil || m.busy || m.running || m.games.isEmpty)
                     if m.scanningCompletion { Button("Stop after current title",role:.destructive) { m.scanningCompletion = false } }
@@ -427,13 +421,11 @@ struct SettingsView: View {
                         Toggle("Continue queue in background",isOn:$m.continueQueueInBackground).disabled(m.running).onChange(of:m.continueQueueInBackground) { _,_ in m.updateBackgroundPreference() }
                     }
                     Text(m.continuedQueue.status).font(.caption)
-                    Text("Background queue continuation requires iOS 26 and a grant before leaving. iOS can still stop it. Accepted actions need Xbox verification.").font(.caption2).foregroundStyle(.secondary)
-                    Text("When background mode is enabled, remembered sign-in and queue files remain accessible after the first device unlock. They stay protected on this device.").font(.caption2).foregroundStyle(.secondary)
+                    Text("Requires iOS 26. iOS can still stop it.").font(.caption2).foregroundStyle(.secondary)
                 }
                 Section("Notifications") { Button("Allow notifications") { Task { await m.requestNotifications() } } }
                 Section("Mobile beta") {
                     Text("Gamerscore Labs " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown") + " (" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "Unknown") + ")").font(.headline)
-                    Text("Bundled event data: fork v1.0.8-fork.1. Event actions use only deterministic recipes that passed mobile checks. Unsupported edition routing remains disabled. Live Xbox behaviour needs device testing. New event games sync from the public upstream feed; Windows-specific tools are not included.").font(.caption).foregroundStyle(.secondary)
                     Text("App identifier: " + (Bundle.main.bundleIdentifier ?? "Unknown")).font(.caption2).textSelection(.enabled)
                 }
     }
@@ -458,7 +450,7 @@ struct DiagnosticsSettings: View {
     @State private var copied = false
     var body: some View {
         Section("Support report") {
-            Text("Copy this report and paste it in the support channel when reporting a problem. It contains no tokens or passwords.").font(.caption).foregroundStyle(.secondary)
+            Text("Contains no tokens or passwords.").font(.caption).foregroundStyle(.secondary)
             Button(copied ? "Copied" : "Copy full diagnostics report") {
                 UIPasteboard.general.string = m.diagnosticsReport()
                 copied = true
@@ -468,10 +460,6 @@ struct DiagnosticsSettings: View {
         Section("Secure connections") {
             Text("Xbox event collector: Windows · Microsoft root validated")
             Button("Test secure connections") { Task { await m.checkSecureConnections() } }.disabled(m.running || m.presenceRunning || m.checkingConnections)
-            Text("Connection checks send no account credentials or achievement events. Certificate validation stays enabled. Xbox event templates use the Windows collector. Its Microsoft root is validated only for that exact host.").font(.caption2).foregroundStyle(.secondary)
-            if !m.transportDiagnostics.isEmpty {
-                Text("Connection results are included in the full report above.").font(.caption).foregroundStyle(.secondary)
-            }
         }
     }
 }
@@ -485,13 +473,13 @@ struct GamerpicTabView: View {
         NavigationStack {
             Form {
                 Section("Current picture") {
-                    HStack(spacing: 12) { GameArt(url: m.account?.gamerpic ?? "", size: 64, reloadKey: m.profileArtVersion).clipShape(Circle()); VStack(alignment: .leading, spacing: 2) { Text(m.account?.gamertag ?? "Not signed in").font(.headline); Text("Shown on every Xbox surface.").font(.caption).foregroundStyle(.secondary) } }
+                    HStack(spacing: 12) { GameArt(url: m.account?.gamerpic ?? "", size: 64, reloadKey: m.profileArtVersion).clipShape(Circle()); VStack(alignment: .leading, spacing: 2) { Text(m.account?.gamertag ?? "Not signed in").font(.headline) } }
                 }
                 Section("Xbox 360 gamerpic") {
                     NavigationLink("Browse 360 gamerpics") { GamerpicGalleryView() }
                     TextField("Paste an xboxgamer.pics picture link",text: $gamerpicURL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     if let preview = URL(string: gamerpicURL.trimmingCharacters(in: .whitespacesAndNewlines)), preview.scheme == "https" {
-                        HStack(spacing: 12) { GameArt(url: preview.absoluteString, size: 64).clipShape(RoundedRectangle(cornerRadius: 8)); Text("This picture becomes your profile picture on every Xbox surface.").font(.caption).foregroundStyle(.secondary) }
+                        HStack(spacing: 12) { GameArt(url: preview.absoluteString, size: 64).clipShape(RoundedRectangle(cornerRadius: 8)) }
                     }
                     Button("Set as my gamerpic") { Task { await m.setXbox360Gamerpic(gamerpicURL) } }.disabled(m.account == nil || gamerpicURL.isEmpty || m.busy || m.running || m.presenceRunning)
                     if !m.gamerpicStatus.isEmpty { Text(m.gamerpicStatus).font(.caption).foregroundStyle(.secondary) }

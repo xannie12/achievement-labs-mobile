@@ -18,7 +18,7 @@ struct GamerpicGalleryView: View {
                 Section { Text(m.gamerpicStatus).font(.caption).foregroundStyle(.secondary) }
             }
             if m.gamerpicCatalog.isEmpty {
-                Section { Text("The bundled gamerpic catalog could not be loaded. The paste-a-link option on the previous screen still works.").font(.caption).foregroundStyle(.secondary) }
+                Section { Text("Catalog unavailable. Paste-a-link still works.").font(.caption).foregroundStyle(.secondary) }
             }
             ForEach(filtered, id: \.title) { title in
                 NavigationLink {
@@ -61,7 +61,7 @@ private struct GamerpicGridView: View {
                 VStack(spacing: 20) {
                     GameArt(url: Xbox360Gamerpic.imageURL(titleID: title.title, picID: pic), size: 160)
                     Text("Set as your gamerpic?").font(.title3.weight(.semibold))
-                    Text("\(title.name) — this becomes your profile picture on every Xbox surface. Undo it any time by choosing a picture in the Xbox app.")
+                    Text(title.name)
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button("Set Gamerpic") {
                         Task { await m.setXbox360Gamerpic(titleID: title.title, picID: pic) }

@@ -56,7 +56,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var pendingPCEventOnly = false
     @Published var pendingPCAccount: Account?
     private var pendingPCExpiry: Date?
-    @Published var pcSyncStatus = "Scan a saved queue code shared from another phone."
+    @Published var pcSyncStatus = ""
     @AppStorage("autoSyncEvents") var autoSyncEvents = true
     @AppStorage("autoRefreshLibrary") var autoRefreshLibrary = true
     private var lifecycleRunning = false
@@ -167,7 +167,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             if !rememberSignIn { try SecureStore.remove() }
-            if rememberSignIn, let data = try SecureStore.read() { account = try JSONDecoder().decode(Account.self, from: data); status = "Saved account loaded. Refresh the library to verify authorization."; loadQueue(); loadCompletion() }
+            if rememberSignIn, let data = try SecureStore.read() { account = try JSONDecoder().decode(Account.self, from: data); status = "Saved account loaded."; loadQueue(); loadCompletion() }
         } catch { self.error = "Could not load protected account or queue storage." }
         if catalogue == nil { error = "App resources could not be read. Event actions remain unavailable." }
         else if let catalogue, !catalogue.isEmpty { eventSyncStatus = "Event catalog revision \(catalogue.revision) · \(catalogue.readyTitles) games with mobile event data." }
@@ -246,7 +246,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     }
     func renewSignIn() async {
         guard !busy, !running, !presenceRunning else { return }; busy = true; defer { busy = false }
-        do { _ = try await authorizedAccount(force:true); status = "Sign-in renewed. No achievement or heartbeat request was sent." }
+        do { _ = try await authorizedAccount(force:true); status = "Sign-in renewed." }
         catch { self.error = error.localizedDescription }
     }
     func updateRememberSignIn() async {
@@ -254,7 +254,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         do {
             if let current = account { try saveAccount(current) } else if !rememberSignIn { try SecureStore.remove() }
             if !rememberSignIn { await clearMicrosoftCookies(); sessionStatus = "Sign-in will be forgotten when the app closes." }
-            else { sessionStatus = account?.refreshToken == nil ? "Sign in once to enable automatic renewal." : "Sign-in is remembered on this device." }
+            else { sessionStatus = account?.refreshToken == nil ? "Sign in once to enable automatic renewal." : "Sign-in remembered." }
         } catch { self.error = error.localizedDescription }
     }
     private func clearMicrosoftCookies() async {
@@ -273,7 +273,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             var next = try await api.connect(token)
             guard version == generation else { return }
             if next.xuid == account?.xuid { next.eventToken = account?.eventToken ?? "" }
-            try saveAccount(next); sessionStatus = rememberSignIn && next.refreshToken != nil ? "Sign-in remembered with automatic renewal." : "Session saved; browser sign-in may be needed when it expires."; generation = UUID(); games = []; rows = []; selectedGame = nil; baseCompleted = []; rowResults = [:]; queue = []; titleDetails = [:]; playedHours = [:]; referenceInfo = ""; clearStats(); loadQueue(); loadCompletion()
+            try saveAccount(next); sessionStatus = rememberSignIn && next.refreshToken != nil ? "Sign-in remembered." : "Session saved."; generation = UUID(); games = []; rows = []; selectedGame = nil; baseCompleted = []; rowResults = [:]; queue = []; titleDetails = [:]; playedHours = [:]; referenceInfo = ""; clearStats(); loadQueue(); loadCompletion()
             status = "Connected as \(next.gamertag)."
             Task { await maintainOnOpen(forceLibrary:true) }
         } catch { self.error = error.localizedDescription }
@@ -295,7 +295,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         do {
             var next = try await login.complete(redirect)
             if next.xuid == account?.xuid { next.eventToken = account?.eventToken ?? "" }
-            try saveAccount(next); sessionStatus = rememberSignIn && next.refreshToken != nil ? "Sign-in remembered with automatic renewal." : "Session saved; browser sign-in may be needed when it expires."; generation = UUID(); games = []; rows = []; selectedGame = nil; baseCompleted = []; rowResults = [:]; queue = []; titleDetails = [:]; playedHours = [:]; referenceInfo = ""; clearStats(); loadQueue(); loadCompletion()
+            try saveAccount(next); sessionStatus = rememberSignIn && next.refreshToken != nil ? "Sign-in remembered." : "Session saved."; generation = UUID(); games = []; rows = []; selectedGame = nil; baseCompleted = []; rowResults = [:]; queue = []; titleDetails = [:]; playedHours = [:]; referenceInfo = ""; clearStats(); loadQueue(); loadCompletion()
             status = "Connected as \(next.gamertag). Refresh the library."
             if next.loginProfile != nil, rememberSignIn, next.refreshToken?.isEmpty == false {
                 // Fetch the event token in the background once, right after
@@ -313,13 +313,13 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     private func refreshMobileEventToken(force: Bool = false) async throws -> Account {
         guard let current = account else { throw LabsError.message("Connect your Xbox account first.") }
         guard foreground, rememberSignIn, let profile = current.loginProfile.flatMap(LoginProfile.init(rawValue:)), current.refreshToken?.isEmpty == false else {
-            throw LabsError.message("Sign in with a browser profile and Remember sign-in enabled on this device to request an event token.")
+            throw LabsError.message("Sign in with Remember sign-in enabled to request an event token.")
         }
         if !force && (!eventTokenNeedsRefresh(current) || Date().timeIntervalSince(lastEventTokenAttempt) < 600) { return current }
         if let renewalTask { return try await renewalTask.value }
         lastEventTokenAttempt = Date()
         refreshingSignIn = true
-        eventTokenProbeStatus = "Requesting event-token authorization… No achievement events are sent."
+        eventTokenProbeStatus = "Requesting event token…"
         let version = generation
         let task = Task { @MainActor [self] () async throws -> Account in
             defer { renewalTask = nil; refreshingSignIn = false }
@@ -334,10 +334,10 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         renewalTask = task
         do {
             let next = try await task.value
-            eventTokenProbeStatus = "Microsoft issued a matching event token; saved securely. No achievement events were sent."
+            eventTokenProbeStatus = "Event token saved."
             return next
         } catch {
-            eventTokenProbeStatus = "Event-token request failed: " + error.localizedDescription + " Existing event token retained."
+            eventTokenProbeStatus = "Event token request failed: " + error.localizedDescription
             throw error
         }
     }
@@ -351,7 +351,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     }
     func saveEventToken(_ input: String) {
         guard var current = account, !running, !busy else { return }
-        do { current.eventToken = try Tokens.normalize(input, event: true); try saveAccount(current); status = "Event token saved in this device's Keychain." }
+        do { current.eventToken = try Tokens.normalize(input, event: true); try saveAccount(current); status = "Event token saved." }
         catch { self.error = error.localizedDescription }
     }
     func removeEventToken() { guard var current = account, !running, !busy else { return }; current.eventToken = ""; do { try saveAccount(current) } catch { self.error = error.localizedDescription } }
@@ -374,7 +374,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     private func applyXbox360Gamerpic(tileKey: String, account current: Account) async throws {
         busy = true; defer { busy = false }
         try await api.setXbox360Gamerpic(current, tileKey: tileKey)
-        gamerpicStatus = "Xbox 360 gamerpic set. It may take a while to appear on every surface; choose any picture in the Xbox app to undo it."
+        gamerpicStatus = "Gamerpic set. It may take a while to appear."
         if let fresh = try? await api.connect(current.authorization), fresh.xuid == current.xuid, var updated = account, updated.xuid == current.xuid {
             updated.gamerpic = fresh.gamerpic; updated.gamerscore = fresh.gamerscore; try? saveAccount(updated)
         }
@@ -501,7 +501,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                     for await (id,result) in group { rowResults[id] = result }
                 }
             }
-            status = "Finished selected actions. Refresh Xbox to verify progress."
+            status = "Finished. Refresh Xbox to verify."
         } catch { self.error = error.localizedDescription }
     }
     var nextQueueItem: QueueItem? { nextQueueItemID.flatMap { id in queue.first { $0.id == id } } }
@@ -554,7 +554,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             }
             guard self.account?.xuid == account.xuid else { throw LabsError.message("Account changed during import.") }
             queueBook.saveSeparate(imported); guard writeQueueBook() else { return }
-            status = "Imported \(transfer.games.count) saved game queues. Load a game to review; nothing was started."
+            status = "Imported \(transfer.games.count) saved game queues."
         } catch { self.error = error.localizedDescription }
     }
     func enqueue(_ selected: [Achievement], game: Game) {
@@ -571,13 +571,13 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     func resolveQueueAddition(separate: Bool) {
         guard !running, !pendingQueueItems.isEmpty else { return }
         let items = pendingQueueItems; pendingQueueItems = []
-        if separate { queueBook.saveSeparate(items); _ = writeQueueBook(); status = "Saved a separate game queue. Load it from Saved game queues when ready." }
+        if separate { queueBook.saveSeparate(items); _ = writeQueueBook(); status = "Saved a separate game queue." }
         else { applyQueueItems(items,replaceTitle:pendingQueueReplacesTitle) }
     }
     private func applyQueueItems(_ items: [QueueItem], replaceTitle: Bool) {
         if replaceTitle, let title = items.first?.game.id { queue.removeAll { $0.game.id == title } }
         for item in items where !queue.contains(where:{ $0.id == item.id }) { queue.append(item) }
-        _ = saveQueue(); status = "Queue saved. Review before starting."
+        _ = saveQueue(); status = "Queue saved."
     }
     func loadGameQueue(_ id: String, append: Bool) {
         guard !running, !busy, let saved = queueBook.games[id] else { return }
@@ -586,7 +586,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         var items = saved.items
         for i in items.indices where items[i].status == "Submitting" { items[i].status = "Interrupted — refresh before retrying" }
         applyQueueItems(items,replaceTitle:false); queueTitle = id
-        status = append ? "Saved game added to end of queue. Press Start when ready." : "Saved game loaded. Press Start when ready."
+        status = append ? "Saved game added to end of queue." : "Saved game loaded."
     }
     func removeQueueItem(_ id: String) {
         guard !running, !busy else { return }
@@ -599,7 +599,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         queueBook.deleteGame(id)
         guard writeQueueBook() else { queueBook = previous; return }
         queue = queueBook.current
-        status = "Saved game queue deleted, including its loaded items. Other games were retained."
+        status = "Saved game queue deleted."
     }
     func resetQueueItem(_ id: String) {
         guard !running, !busy, let i = queue.firstIndex(where:{ $0.id == id }) else { return }
@@ -718,7 +718,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 }
             }
             if !Task.isCancelled && !self.queue.contains(where: { !QueuePolicy.terminal($0.status) }) {
-                self.status = "Queue finished. Confirmed and explicitly skipped entries processed."
+                self.status = "Queue finished."
                 if self.notifyCompletion { await self.notify("Auto unlock finished", body: "Confirmed and explicitly skipped entries processed.") }
             }
         }
@@ -745,7 +745,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         if !result.achieved { backgroundHadFailure=true;status="Queue paused: "+item.achievement.name+". "+result.progress+". Resume checks progress without resending." }
         return result.achieved
     }
-    func pauseQueue() { if running { backgroundHadFailure = true; if let next = nextAction, let i = queue.firstIndex(where:{ $0.status == "Waiting" }) { queue[i].remainingDelay = max(0,next.timeIntervalSinceNow); _ = saveQueue() } }; queueTask?.cancel(); nextAction = nil; finishSessionIfIdle(); status = "Queue paused. Saved items can be reviewed before resuming." }
+    func pauseQueue() { if running { backgroundHadFailure = true; if let next = nextAction, let i = queue.firstIndex(where:{ $0.status == "Waiting" }) { queue[i].remainingDelay = max(0,next.timeIntervalSinceNow); _ = saveQueue() } }; queueTask?.cancel(); nextAction = nil; finishSessionIfIdle(); status = "Queue paused." }
     func removeCompleted() async {
         guard let account, !running, !busy else { return }; busy = true; defer { busy = false }
         do {
@@ -754,7 +754,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 let loaded = try await readWithAccount { try await api.achievements(game,account:$0) }
                 for row in loaded where row.unlocked { completed.insert(game.id + "/" + row.id) }
             }
-            queue.removeAll { completed.contains($0.id) }; saveQueue(); status = "Removed achievements confirmed unlocked by Xbox."
+            queue.removeAll { completed.contains($0.id) }; saveQueue(); status = "Removed completed items."
         } catch { self.error = error.localizedDescription }
     }
     func startPresence(_ title: String) {
@@ -1045,10 +1045,10 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             if own.contains(where: \.eventBased) { for i in own.indices { own[i].eventBased = true } }
             let plan = try TimingPlan.build(game:game,own:own,reference:dated,gamertag:reference.gamertag) { unavailable($0,game:game) == nil }
             guard version == generation else { return }
-            guard !plan.items.isEmpty else { throw LabsError.message("No matching locked achievements with available actions were found. Existing queue retained.") }
+            guard !plan.items.isEmpty else { throw LabsError.message("No matching locked achievements found.") }
             offerQueue(plan.items,replaceTitle:true); titleDetails[title] = game
             referenceInfo = "\(reference.gamertag) · \(plan.items.count) queued · \(plan.skipped) skipped"
-            rememberCompletion(own,game:game); saveQueue(); status = "Timing queue loaded. Review delays, then start when ready."
+            rememberCompletion(own,game:game); saveQueue(); status = "Timing queue loaded."
         } catch { self.error = error.localizedDescription; status = "Timing import failed; review the existing queue." }
     }
     func maintainOnOpen(forceLibrary: Bool = false) async {
@@ -1283,8 +1283,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             guard data.count <= 32*1024*1024, let catalogue else { throw LabsError.message("Event pack exceeds 32 MB or catalogue is unavailable.") }
             let feed = try JSONDecoder().decode(EventFeed.self,from:data)
             let added = try catalogue.merge(feed,cache:directory.appendingPathComponent("synced-events.json"))
-            eventSyncStatus = "Imported \(added) new titles from event pack (Testing). Existing mappings retained."
-        } catch { eventSyncStatus = "Could not import event pack: " + error.localizedDescription + " Existing data retained. Choose a pack containing templates and mappings." }
+            eventSyncStatus = "Imported \(added) new titles from event pack (Testing)."
+        } catch { eventSyncStatus = "Could not import event pack: " + error.localizedDescription }
     }
     func preparePCTransfer(_ data: Data, key: String) async {
         guard !busy, !running, !presenceRunning else { return }; busy = true; defer { busy = false }
@@ -1303,7 +1303,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             pendingPCSignInOnly = transfer.signInOnly
             pendingPCEventOnly = transfer.eventOnly
             verified.loginProfile = "PC transfer"; pendingPCAccount = verified; pendingPCExpiry = Date(timeIntervalSince1970:Double(transfer.expiresAt))
-            pcSyncStatus = transfer.signInOnly ? "Verified \(verified.gamertag). Connect this PC sign-in; any existing event token for this account will be retained." : transfer.eventOnly ? "Verified \(verified.gamertag). Import the event token to your existing mobile sign-in." : "Verified \(verified.gamertag). Choose whether to connect this account or import only its event token."
+            pcSyncStatus = "Verified \(verified.gamertag)."
         } catch { pcSyncStatus = error.localizedDescription }
     }
     func usePCTransfer(eventOnly: Bool) {
@@ -1320,7 +1320,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 try saveAccount(imported); generation = UUID(); games = []; rows = []; queue = []; selectedGame = nil; titleDetails = [:]; playedHours = [:]; clearStats(); loadQueue(); loadCompletion()
                 Task { await maintainOnOpen(forceLibrary:true) }
             }
-            pendingPCAccount = nil; pcSyncStatus = eventOnly ? "Event token imported; remembered mobile sign-in retained." : "PC account imported. Renewal credentials remain on PC; sync again when this authorization expires."
+            pendingPCAccount = nil; pcSyncStatus = eventOnly ? "Event token imported." : "PC account imported."
         } catch { pcSyncStatus = error.localizedDescription }
     }
     #if DEBUG
@@ -1333,7 +1333,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         queueTitle = second.id; presenceTitle = second.id; referenceGamertag = "Reference profile"
         let row = try! Achievement(["id":"1","name":"First steps","lockedDescription":"Complete the first mission.","serviceConfigId":"00000000-0000-0000-0000-000000000001","gamerscore":20])
         queue = [QueueItem(game:second,achievement:row,delay:120)]
-        referenceInfo = "Reference profile · 1 queued · 2 skipped"; status = "Timing queue loaded. Review delays, then start when ready."
+        referenceInfo = "Reference profile · 1 queued · 2 skipped"; status = "Timing queue loaded."
         spoofStatus = "No heartbeat sent."; playedHours[second.id] = 12.5
         selectedTab = (page == "queue" || page == "session-settings") ? 1 : page == "spoof" ? 1 : page.hasPrefix("settings") ? 3 : page == "home" ? 4 : 0
     }
@@ -1381,7 +1381,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             } catch { failures += 1; if error.localizedDescription.contains("429") { break } }
             try? await Task.sleep(nanoseconds:300_000_000)
         }
-        status = "Completion checked for \(checkedCompletion.count) titles · \(failures) failed this scan. Unchecked titles can be scanned again."
+        status = "Completion checked for \(checkedCompletion.count) titles · \(failures) failed this scan."
     }
 
 }

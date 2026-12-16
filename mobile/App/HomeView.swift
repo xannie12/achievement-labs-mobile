@@ -84,7 +84,6 @@ struct HomeProfileHero: View {
                     metric("Mythic · known",value:m.mythicCount.formatted(),icon:"star.circle")
                     metric("100% complete",value:m.games.filter(\.complete).count.formatted(),icon:"checkmark.seal")
                 }
-                Text("Library totals · Mythic count reflects known completions").font(.caption2).foregroundStyle(.secondary)
             } else { Text("Sign in with Microsoft to get started.").font(.subheadline).foregroundStyle(.secondary) }
         }.padding(.vertical,8)
     }

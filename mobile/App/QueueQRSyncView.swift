@@ -39,12 +39,12 @@ struct QueueQRSyncView: View {
                     }
                     if let data = pending {
                         Text(summary).font(.headline)
-                        Text("Matching saved queues will be replaced after Xbox verifies their achievements. Nothing starts automatically.").font(.caption)
+                        Text("Matching saved queues will be replaced. Nothing starts automatically.").font(.caption)
                         Button("Import saved queues") { pending = nil; Task { await m.importQueueTransfer(data); message = m.error ?? m.status } }.disabled(m.busy || m.running)
                         Button("Cancel import",role:.cancel) { pending = nil }
                     }
                     if !message.isEmpty { Text(message).font(.caption) }
-                    Text("Use the same Xbox account on both devices. These codes include saved game queues, progress and delays, without sign-in or event tokens. On PC, choose Import queue QR images and select all the shared PNGs together. Large transfers can use the existing sync file.").font(.caption).foregroundStyle(.secondary)
+                    Text("Use the same account on both devices. On PC, import all QR PNGs together.").font(.caption).foregroundStyle(.secondary)
                 }.padding()
             }.navigationTitle("Queue QR sync").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { dismiss() }.disabled(m.busy) } }

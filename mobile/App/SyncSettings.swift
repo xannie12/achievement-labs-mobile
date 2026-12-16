@@ -32,7 +32,7 @@ struct SyncSettings: View {
             }
             Section("Version") {
                 Text("Gamerscore Labs " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown") + " (" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "Unknown") + ")")
-                Text("New versions are posted in the Discord server. Install the new build over this one to update.").font(.caption2).foregroundStyle(.secondary)
+                Text("Install new builds from Discord over this one.").font(.caption2).foregroundStyle(.secondary)
             }
             }
             if category == .library {
@@ -41,14 +41,13 @@ struct SyncSettings: View {
             if category == .sync {
             Section("Saved queues") {
                 Button("Scan queue QR",systemImage:"qrcode.viewfinder") { scanImmediately = true; pcSync = true }.disabled(m.busy || m.running || m.presenceRunning)
-                Text("Import a saved queue shared from another phone with a queue QR code. Imported queues stay paused.").font(.caption2).foregroundStyle(.secondary)
             }
             Section("Event data sync") {
                 Toggle("Sync new event games automatically",isOn:$m.autoSyncEvents)
                 Button("Sync event data now") { Task { await m.syncEvents() } }.disabled(m.eventsSyncing || m.running)
                 Button("Import event pack JSON…",systemImage:"square.and.arrow.down") { importingEvents = true }.disabled(m.eventsSyncing || m.running)
                 Text(m.eventSyncStatus).font(.caption).foregroundStyle(.secondary)
-                Text("The public catalog checks for new titles hourly. For offline import, load each EventPack JSON part separately. New titles are marked Testing; existing mappings and edition fixes are retained.").font(.caption2).foregroundStyle(.secondary)
+                Text("For offline import, load each EventPack JSON part separately.").font(.caption2).foregroundStyle(.secondary)
             }
             }
         }.sheet(isPresented:$pcSync) { PCSyncView(startScanning:scanImmediately) }
@@ -78,13 +77,12 @@ struct PCSyncView: View {
             Form {
                 Section("Queue QR") {
                     Button("Scan queue QR",systemImage:"qrcode.viewfinder") { scanning = true }.disabled(m.busy)
-                    Text("Scan a saved queue code shared from another phone. Keep the looping codes in view.").font(.caption).foregroundStyle(.secondary)
                 }
-                Text(m.pcSyncStatus).font(.caption).foregroundStyle(.secondary)
+                if !m.pcSyncStatus.isEmpty { Text(m.pcSyncStatus).font(.caption).foregroundStyle(.secondary) }
                 if let data = pendingQueue {
                     Section("Saved game queues detected") {
                         Text(queueSummary).font(.headline)
-                        Text("Matching saved queues will be replaced after Xbox verifies achievements. Nothing starts automatically.").font(.caption)
+                        Text("Matching saved queues will be replaced. Nothing starts automatically.").font(.caption)
                         Button("Import saved queues") { pendingQueue = nil; m.error = nil; Task { await m.importQueueTransfer(data); m.pcSyncStatus = m.error ?? m.status } }.disabled(m.busy || m.running || m.presenceRunning)
                         Button("Cancel import",role:.cancel) { pendingQueue = nil }
                     }

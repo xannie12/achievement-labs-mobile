@@ -6,7 +6,7 @@ struct FindGamesView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var results: [Game] = []
-    @State private var message = "Search by game name or enter a decimal Xbox Title ID. Games do not need to be on your profile."
+    @State private var message = "Games do not need to be on your profile."
     @State private var searching = false
     @State private var opening = false
     @State private var request = 0
@@ -71,7 +71,7 @@ struct FindGamesView: View {
                                 .toggleStyle(.button).font(.caption)
                         }
                     }
-                    Text("Filters apply to name searches. A Title ID lookup shows the exact title, even before its platform is known.").font(.caption).foregroundStyle(.secondary)
+                    Text("Title ID lookup ignores platform filters.").font(.caption).foregroundStyle(.secondary)
                 }
                 if results.isEmpty && !recentSearches.isEmpty {
                     Section {
@@ -114,7 +114,7 @@ struct FindGamesView: View {
                     }
                 }
                 Section {
-                    Text("Choose the correct edition to open its achievements. Xbox sign-in is required to view account progress. Search results do not confirm achievement or event support and do not add games to your profile.").font(.caption).foregroundStyle(.secondary)
+                    Text("Searching does not add games to your profile.").font(.caption).foregroundStyle(.secondary)
                 }
             }.labsPage().listSectionSpacing(4).navigationTitle("Find any game").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { dismiss() } } }
@@ -136,12 +136,12 @@ struct FindGamesView: View {
                     } else {
                         let response = try await PublicSync().searchTitleResults(query)
                         try Task.checkCancellation(); results = response.games
-                        message = "\(results.count) results (up to 300 across spellings)." + (response.partial ? " Some spellings were unavailable; results may be incomplete." : "")
+                        message = "\(results.count) results." + (response.partial ? " Results may be incomplete." : "")
                         if results.isEmpty { message = response.partial ? "Search was incomplete. Retry or enter a Title ID." : "No games found. Try another name or enter a Title ID." }
                         return
                     }
                     try Task.checkCancellation(); results = found
-                    message = found.isEmpty ? "No games found. Try another name or enter a Title ID." : "\(found.count) results. Choose the correct platform and edition."
+                    message = found.isEmpty ? "No games found. Try another name or enter a Title ID." : "\(found.count) results."
                 } catch is CancellationError { }
                 catch { message = "Search unavailable: \(error.localizedDescription) You can also enter a Title ID." }
             }

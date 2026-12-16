@@ -41,7 +41,6 @@ struct IdentityLookupView: View {
                         working = false
                     }
                 }.disabled(bulk.isEmpty || working || m.account == nil)
-                Text("Tags that don't resolve are left out of the results.").font(.caption2).foregroundStyle(.secondary)
             }
             if !results.isEmpty {
                 Section("Results") {
@@ -53,7 +52,7 @@ struct IdentityLookupView: View {
                     }
                 }
             }
-            if m.account == nil { Section { Text("Sign in first — lookups use your Xbox authorization.").font(.caption).foregroundStyle(.secondary) } }
+            if m.account == nil { Section { Text("Sign in first.").font(.caption).foregroundStyle(.secondary) } }
         }.navigationTitle("XUID ↔ Gamertag").navigationBarTitleDisplayMode(.inline).labsPage()
     }
 }
@@ -100,7 +99,6 @@ struct StoreConverterView: View {
                     }
                 }
             }
-            Section { Text("Reads Microsoft's public Store catalog — no sign-in needed and nothing is sent to Xbox Live.").font(.caption2).foregroundStyle(.secondary) }
         }.navigationTitle("Store ID Converter").navigationBarTitleDisplayMode(.inline).labsPage()
     }
 }
@@ -146,7 +144,7 @@ struct LFGView: View {
                 selected = TitleListEntry(titleID: game.id, name: game.name, productID: "", serviceConfigID: scid)
                 status = ""
             } else {
-                status = "No SCID found for \(game.name). Pick another edition, or enter a SCID manually below. Details are in Settings, then Diagnostics."
+                status = "No SCID found for \(game.name). Pick another edition or enter a SCID manually."
             }
             working = false
         }
@@ -159,7 +157,7 @@ struct LFGView: View {
             searchResults = response.games
             status = searchResults.isEmpty ? "No games found. Try another name or enter a Title ID." : ""
         } catch {
-            status = "Search unavailable. Try again, or enter a Title ID. Details are in Settings, then Diagnostics."
+            status = "Search unavailable. Try again, or enter a Title ID."
         }
     }
     var body: some View {
@@ -187,7 +185,6 @@ struct LFGView: View {
                     Button(showUnsupported ? "Hide unsupported results" : "Show \(rankedResults.count - visibleResults.count) unsupported results") { showUnsupported.toggle() }
                         .font(.caption)
                 }
-                Text("Pick any game, even one not in your library. Its SCID fills in automatically.").font(.caption2).foregroundStyle(.secondary)
             }
             Section("Game") {
                 if !gamesLoaded {
@@ -197,12 +194,11 @@ struct LFGView: View {
                             if let found = await m.runTool({ account, api in try await TitleListExtractor(service: api).titles(xuid: account.xuid, account: account) }) {
                                 games = found
                                 gamesLoaded = true
-                                status = games.isEmpty ? "Your title history came back empty, so there is nothing to pick — use the manual SCID below." : ""
+                                status = games.isEmpty ? "Title history is empty. Use the manual SCID below." : ""
                             }
                             working = false
                         }
                     }.disabled(working || m.account == nil)
-                    Text("Pick the game from your own title history — its SCID fills in automatically, no UUID to hunt down.").font(.caption2).foregroundStyle(.secondary)
                 } else {
                     TextField("Search your games", text: $gameQuery).textInputAutocapitalization(.never).autocorrectionDisabled()
                     ForEach(filteredGames) { game in
@@ -216,7 +212,7 @@ struct LFGView: View {
                                         if let idx = games.firstIndex(where: { $0.titleID == game.titleID }) { games[idx] = filled }
                                         selected = filled; status = ""
                                     } else {
-                                        status = "Xbox returned no SCID for \(game.name.isEmpty ? "that game" : game.name) — enter it under the manual SCID below."
+                                        status = "No SCID for \(game.name.isEmpty ? "that game" : game.name). Enter it manually below."
                                     }
                                     working = false
                                 }
@@ -231,13 +227,10 @@ struct LFGView: View {
                     }
                     if let selected {
                         Text("Posting for \(selected.name.isEmpty ? "the selected game" : selected.name).").font(.caption2).foregroundStyle(.secondary)
-                    } else {
-                        Text("Tap a game to select it.").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
                 DisclosureGroup("Enter a SCID manually") {
                     TextField("Game SCID (UUID)", text: $manualSCID).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Text("Optional override. Search or the picker fills this in automatically.").font(.caption2).foregroundStyle(.secondary)
                 }
             }
             Section("Find posts") {
@@ -266,11 +259,11 @@ struct LFGView: View {
                     working = true
                     Task {
                         let target = effectiveSCID
-                        if let created = await m.runTool({ account, api in try await LFGService(service: api).create(scid: target, description: postText, account: account) }) { mine.append(created); postText = ""; status = "Posted. It is listed under Your posts below." }
+                        if let created = await m.runTool({ account, api in try await LFGService(service: api).create(scid: target, description: postText, account: account) }) { mine.append(created); postText = ""; status = "Posted." }
                         working = false
                     }
                 }.disabled(effectiveSCID.isEmpty || postText.isEmpty || working || m.account == nil)
-                Text("Xbox limits search-handle writes to about 20 per 5 minutes — posting and deleting both count.").font(.caption2).foregroundStyle(.secondary)
+                Text("Limit: about 20 posts and deletes per 5 minutes.").font(.caption2).foregroundStyle(.secondary)
             }
             if !mine.isEmpty {
                 Section("Your posts this session") {
@@ -294,7 +287,7 @@ struct LFGView: View {
                 }
             }
             if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
-            if m.account == nil { Section { Text("Sign in first — LFG uses your Xbox authorization.").font(.caption).foregroundStyle(.secondary) } }
+            if m.account == nil { Section { Text("Sign in first.").font(.caption).foregroundStyle(.secondary) } }
         }.navigationTitle("Looking for Group").navigationBarTitleDisplayMode(.inline).labsPage()
     }
 }
@@ -308,7 +301,7 @@ struct SocialCleanupView: View {
     var body: some View {
         Form {
             Section {
-                Text("Three separate lists, three separate actions. Each one is permanent and cannot be undone from here — people would have to be added back one by one. Load the counts first, then clear only the list you mean to clear.").font(.caption).foregroundStyle(.secondary)
+                Text("Clearing a list is permanent.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Your lists") {
                 Button("Load counts") {
@@ -332,7 +325,7 @@ struct SocialCleanupView: View {
                 }
             }
             if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
-            if m.account == nil { Section { Text("Sign in first — this acts on your own account only.").font(.caption).foregroundStyle(.secondary) } }
+            if m.account == nil { Section { Text("Sign in first.").font(.caption).foregroundStyle(.secondary) } }
         }.navigationTitle("Delete All Friends").navigationBarTitleDisplayMode(.inline).labsPage()
         .confirmationDialog("Clear this list?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
             Button("Delete all \(pending?.rawValue ?? "")", role: .destructive) {
@@ -377,7 +370,7 @@ struct TitleListExtractorView: View {
                         working = false
                     }
                 }.disabled(who.isEmpty || working || m.account == nil)
-                Text("If this fails with a refusal, that profile's game history isn't visible to you — Xbox enforces their privacy setting on the server, and no tool can read around it.").font(.caption2).foregroundStyle(.secondary)
+                Text("Private game history cannot be read.").font(.caption2).foregroundStyle(.secondary)
             }
             if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
             if !entries.isEmpty {
