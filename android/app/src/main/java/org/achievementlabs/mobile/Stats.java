@@ -774,10 +774,28 @@ final class Stats {
    if(!substituted&&!definition.optString("PayloadField").isEmpty()
     &&!payload.contains(literal(typed)))
     throw plain("Stat data is incomplete for this game.");
-   try{new JSONObject(payload);}catch(JSONException e){throw plain("Stat data is incomplete for this game.");}
-   out.add(payload);
+   JSONObject parsed;
+   try{parsed=new JSONObject(payload);}catch(JSONException e){throw plain("Stat data is incomplete for this game.");}
+   // Hypothesis test (2026-12-16): bare stat event names are accepted
+   // by the collector but never confirmed by Xbox. Qualify them like
+   // achievement recipes; revert by removing this block and
+   // qualifiedStatEventName.
+   if(parsed.has("name"))parsed.put("name",qualifiedStatEventName(parsed.optString("name"),title));
+   JSONObject base=parsed.optJSONObject("data")==null?null
+    :parsed.optJSONObject("data").optJSONObject("baseData");
+   if(base!=null&&base.has("name"))
+    base.put("name",qualifiedStatEventName(base.optString("name"),title));
+   out.add(parsed.toString());
   }
   return out;
+ }
+
+ // Bare template event names become Microsoft.XboxLive.T<titleId>.<name>;
+ // already-qualified (dotted) names pass through unchanged.
+ static String qualifiedStatEventName(String name,String title){
+  if(name==null||name.isEmpty()||name.contains(".")||title==null
+   ||!title.matches("[0-9]+"))return name;
+  return "Microsoft.XboxLive.T"+title+"."+name;
  }
 
  boolean isEvent(String title)throws Exception{

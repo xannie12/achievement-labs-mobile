@@ -155,11 +155,25 @@ public class StatsTests {
   assertFalse(payloads.get(0).contains("REPLACE"));
   assertEquals("7",new JSONObject(payloads.get(0)).getJSONObject("data")
    .getJSONObject("baseData").getString("titleId"));
+  assertEquals("Microsoft.XboxLive.T7.AddGold",
+   new JSONObject(payloads.get(0)).getString("name"));
+  assertEquals("Microsoft.XboxLive.T7.AddGold",new JSONObject(payloads.get(0))
+   .getJSONObject("data").getJSONObject("baseData").getString("name"));
   assertTrue(stats.eventPayloads(account,"7","Legacy.Value","7").get(0).contains("\"Value\":7"));
   String named=stats.eventPayloads(account,"7","SetName.Id","a\"b").get(0);
   assertTrue(named.contains("\"Id\":\"a\\\"b\""));
   try{stats.eventPayloads(account,"7","AddGold.Value","1.5");fail("Integer stat must reject decimals");}
   catch(Exception expected){assertEquals("Enter a whole number.",expected.getMessage());}
+ }
+
+ @Test public void qualifiedStatEventName(){
+  // 1001 Spikes discriminating test case.
+  assertEquals("Microsoft.XboxLive.T1798197019.NumDeaths",
+   Stats.qualifiedStatEventName("NumDeaths","1798197019"));
+  assertEquals("Microsoft.XboxLive.T1798197019.NumDeaths",
+   Stats.qualifiedStatEventName("Microsoft.XboxLive.T1798197019.NumDeaths","1798197019"));
+  assertEquals("AddGold.Value",Stats.qualifiedStatEventName("AddGold.Value","7"));
+  assertEquals("",Stats.qualifiedStatEventName("","7"));
  }
 
  @Test public void collectMatchesRealShapedSources()throws Exception{

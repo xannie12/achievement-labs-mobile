@@ -1177,7 +1177,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         let now = Date()
         statSubmissions.pending[pendingStatKey(xuid:xuid,titleId:row.titleId,name:row.definition.name)] =
             PendingStatSubmission(value:value.display,submittedAt:now)
-        recordStatWrite(row,value:value,status:"submitted, not confirmed by Xbox yet",xuid:xuid)
+        recordStatWrite(row,value:value,status:row.mode == .event ? "submitted with qualified event name, not confirmed by Xbox yet" : "submitted, not confirmed by Xbox yet",xuid:xuid)
         if let index = statsRows.firstIndex(where: { $0.id == row.id }) {
             statsRows[index].submittedValue = value.display; statsRows[index].submittedAt = now
         }

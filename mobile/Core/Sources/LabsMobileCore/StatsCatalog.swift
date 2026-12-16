@@ -372,11 +372,30 @@ public enum StatsCatalog {
                 throw LabsError.message("Stat event data has no value field.")
             }
             guard !next.contains("STATPAYLOADINPUT") else { throw LabsError.message("Unresolved stat value field.") }
-            let parsed = try JSON.object(Data(next.utf8))
-            let base = (parsed["data"] as? [String: Any])?["baseData"] as? [String: Any] ?? [:]
+            var parsed = try JSON.object(Data(next.utf8))
+            var data = parsed["data"] as? [String: Any] ?? [:]
+            var base = data["baseData"] as? [String: Any] ?? [:]
             guard JSON.string(base["titleId"]) == bundle.titleId else { throw LabsError.message("Stat event title does not match.") }
+            // Hypothesis test (2026-12-16): bare stat event names are
+            // accepted by the collector but never confirmed by Xbox.
+            // Qualify them like achievement recipes; revert by removing
+            // this block and qualifiedStatEventName.
+            if let name = parsed["name"] as? String {
+                parsed["name"] = qualifiedStatEventName(name, titleId: bundle.titleId)
+            }
+            if let name = base["name"] as? String {
+                base["name"] = qualifiedStatEventName(name, titleId: bundle.titleId)
+                data["baseData"] = base
+                parsed["data"] = data
+            }
             return String(decoding: try JSON.data(parsed), as: UTF8.self)
         }
+    }
+    /// Bare template event names become Microsoft.XboxLive.T<titleId>.<name>;
+    /// already-qualified (dotted) names pass through unchanged.
+    public static func qualifiedStatEventName(_ name: String, titleId: String) -> String {
+        guard !name.isEmpty, !name.contains("."), JSON.numeric(titleId) else { return name }
+        return "Microsoft.XboxLive.T\(titleId).\(name)"
     }
     private static func replacementValue(_ op: StatReplacementOp, raw: String, date: Date) throws -> String {
         switch op.type {

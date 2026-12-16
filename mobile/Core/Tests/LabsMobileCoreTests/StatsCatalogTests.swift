@@ -79,12 +79,23 @@ final class StatsCatalogTests: XCTestCase {
         XCTAssertFalse(bodies[0].contains("REPLACE"))
         XCTAssertFalse(bodies[0].contains("STATPAYLOADINPUT"))
         let event = try JSON.object(Data(bodies[0].utf8))
-        XCTAssertEqual(event["name"] as? String, "BMStatRuleSum")
+        XCTAssertEqual(event["name"] as? String, "Microsoft.XboxLive.T1012187815.BMStatRuleSum")
         let base = (event["data"] as! [String: Any])["baseData"] as! [String: Any]
         XCTAssertEqual(base["titleId"] as? String, "1012187815")
         let measurements = base["measurements"] as! [String: Any]
         XCTAssertEqual((measurements["AchievementID"] as? NSNumber)?.intValue, 22)
         XCTAssertTrue(bodies[0].contains(#""AchievementID":22"#))
+        XCTAssertEqual(base["name"] as? String, "Microsoft.XboxLive.T1012187815.BMStatRuleSum")
+    }
+
+    func testQualifiedStatEventName() {
+        // 1001 Spikes discriminating test case.
+        XCTAssertEqual(StatsCatalog.qualifiedStatEventName("NumDeaths", titleId: "1798197019"),
+                       "Microsoft.XboxLive.T1798197019.NumDeaths")
+        XCTAssertEqual(StatsCatalog.qualifiedStatEventName("Microsoft.XboxLive.T1798197019.NumDeaths", titleId: "1798197019"),
+                       "Microsoft.XboxLive.T1798197019.NumDeaths")
+        XCTAssertEqual(StatsCatalog.qualifiedStatEventName("AddGold.Value", titleId: "7"), "AddGold.Value")
+        XCTAssertEqual(StatsCatalog.qualifiedStatEventName("", titleId: "7"), "")
     }
 
     func testTitleBasedModeAndEmptyStatsDiscovery() throws {
