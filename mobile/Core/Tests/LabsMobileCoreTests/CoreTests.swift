@@ -39,6 +39,29 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try Catalogue.build(template:template,requests:[[Replacement(target:"MISSING",value:"1")]],title:"7",xuid:"123"))
         XCTAssertThrowsError(try Catalogue.build(template:template,requests:[[op]],title:"7",xuid:"injected"))
     }
+    func testLoopRecipeSendsTotalCountWithFreshSequence() throws {
+        let template = #"{"name":"Unlock","seq":REPLACESEQ,"data":{"baseData":{"titleId":"7","serviceConfigId":"00000000-0000-0000-0000-000000000001","xuid":"REPLACEXUID","id":REPLACEID}}}"#
+        let op = Replacement(target:"REPLACEID",value:"9")
+        let date = Date(timeIntervalSince1970:1_700_000_000)
+        XCTAssertEqual(try Catalogue.build(template:template,requests:[[op]],title:"7",xuid:"123",date:date).count,1)
+        let looped = try Catalogue.build(template:template,requests:[[op]],loop:3,title:"7",xuid:"123",date:date)
+        XCTAssertEqual(looped.count,3)
+        XCTAssertTrue(looped[0].contains(#""seq":1700000000000"#))
+        XCTAssertTrue(looped[2].contains(#""seq":1700000000002"#))
+        // Soda Drinker Pro achievement 8 needs Loop 1323, under the 2,000 cap.
+        XCTAssertEqual(try Catalogue.build(template:template,requests:[[op]],loop:1323,title:"7",xuid:"123",date:date).count,1323)
+        XCTAssertThrowsError(try Catalogue.build(template:template,requests:[[op]],loop:0,title:"7",xuid:"123",date:date))
+        XCTAssertThrowsError(try Catalogue.build(template:template,requests:[[op]],loop:2001,title:"7",xuid:"123",date:date))
+        XCTAssertThrowsError(try Catalogue.build(template:template,requests:[[op],[op]],loop:1001,title:"7",xuid:"123",date:date))
+    }
+    func testUnderConstructionLabelPresentAndAbsent() throws {
+        let flagged = try JSONDecoder().decode(CatalogEntry.self,from:Data(#"{"name":"X","classification":"Partially supported","count":1,"reason":null,"underConstruction":true}"#.utf8))
+        XCTAssertEqual(flagged.underConstruction,true)
+        let plain = try JSONDecoder().decode(CatalogEntry.self,from:Data(#"{"name":"X","classification":"Partially supported","count":1,"reason":null}"#.utf8))
+        XCTAssertNil(plain.underConstruction)
+        XCTAssertEqual(MappingStatus(count:1,classification:"Partially supported",reason:nil,underConstruction:true).displayClassification,"Under Construction")
+        XCTAssertEqual(MappingStatus(count:1,classification:"Partially supported",reason:nil).displayClassification,"Partially supported")
+    }
     func testPayloadBuildStampsChosenDate() throws {
         let template = #"{"name":"Unlock","time":"REPLACETIME","seq":REPLACESEQ,"data":{"baseData":{"titleId":"7","serviceConfigId":"00000000-0000-0000-0000-000000000001","xuid":"REPLACEXUID","id":REPLACEID}}}"#
         let date = Date(timeIntervalSince1970:1_700_000_000)

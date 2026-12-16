@@ -44,7 +44,7 @@ final class CatalogFeed {
   JSONObject t=new JSONObject(Core.text(data));if(!id.equals(t.getString("titleId")))throw new Exception("Event data is for a different title.");
   String template=t.getString("template");JSONObject recipes=t.getJSONObject("recipes").getJSONObject("recipes");
   if(template.length()>1024*1024||recipes.length()<1||recipes.length()>10000)throw new Exception("Event data limit exceeded.");
-  for(Iterator<String> it=recipes.keys();it.hasNext();){String a=it.next();if(!a.matches("[0-9]{1,10}"))throw new Exception("Invalid achievement ID in event data.");Core.payloads(template,recipes.getJSONArray(a),id,"0",now);}
-  return new JSONObject().put("template",template).put("recipes",new JSONObject().put("recipes",recipes));
+  for(Iterator<String> it=recipes.keys();it.hasNext();){String a=it.next();if(!a.matches("[0-9]{1,10}"))throw new Exception("Invalid achievement ID in event data.");JSONObject loops=t.getJSONObject("recipes").optJSONObject("loops");Core.payloads(template,recipes.getJSONArray(a),loops==null?1:loops.optInt(a,1),id,"0",now);}
+  JSONObject out=new JSONObject().put("recipes",recipes);JSONObject loops=t.getJSONObject("recipes").optJSONObject("loops");if(loops!=null)out.put("loops",loops);return new JSONObject().put("template",template).put("recipes",out);
  }
 }

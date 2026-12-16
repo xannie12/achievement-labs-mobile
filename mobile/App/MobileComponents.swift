@@ -63,6 +63,7 @@ struct GameHeader: View {
                     if m.showMythic && m.hasMythic(game) { MythicMark() }
                 }
                 Text("Title ID \(game.id)").font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
+                if m.catalogue?.index[game.id]?.underConstruction == true { Text("Under Construction").font(.caption2.weight(.semibold)).foregroundStyle(.orange) }
             }
         }.padding(.vertical,6)
     }
@@ -82,6 +83,7 @@ struct LibraryGameRow: View {
                     Spacer(minLength:4)
                     Text(game.id).font(.caption2).foregroundStyle(.tertiary)
                 }
+                if m.catalogue?.index[game.id]?.underConstruction == true { Text("Under Construction").font(.caption2.weight(.semibold)).foregroundStyle(.orange) }
             }
         }.padding(.vertical,2)
     }

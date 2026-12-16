@@ -109,8 +109,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     private var generation = UUID()
     @AppStorage("continueQueueInBackground") var continueQueueInBackground = false
     @Published var transportDiagnostics = ""
-    /// Dormant stat rows: editing proven not to take (2026-12-16), UI removed;
-    /// code kept for a future captured-schema mapping effort.
+    /// Read-only Stats viewer rows. Editing proven not to take (2026-12-16);
+    /// write code dormant for a future captured-schema mapping effort.
     @Published var statsRows: [StatEditorRow] = []
     @Published var statsTitleID = ""
     @Published var statsLoading = false
@@ -989,6 +989,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         return game.legacy ? 3 : 2
     }
     func searchBadge(_ game: Game) -> String? {
+        if catalogue?.index[game.id]?.underConstruction == true { return "Under Construction" }
         switch searchRank(game) {
         case 0: return "Event data ready"
         case 1: return "Achievements known"

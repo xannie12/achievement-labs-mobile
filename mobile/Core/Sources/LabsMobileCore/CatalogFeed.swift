@@ -12,6 +12,7 @@ public struct CatalogEntry: Codable, Equatable {
     public let path: String?
     public let sha256: String?
     public let size: Int?
+    public let underConstruction: Bool?
 }
 public struct CatalogIndex: Codable {
     public let schema: Int
@@ -84,7 +85,7 @@ public enum CatalogFeed {
         guard file.template.utf8.count <= 1024*1024, !file.recipes.recipes.isEmpty, file.recipes.recipes.count <= 10000 else { throw LabsError.message("Event data limit exceeded.") }
         for (achievement, requests) in file.recipes.recipes {
             guard JSON.numeric(achievement), achievement.count <= 10 else { throw LabsError.message("Invalid achievement ID in event data.") }
-            _ = try Catalogue.build(template:file.template,requests:requests,title:id,xuid:"0")
+            _ = try Catalogue.build(template:file.template,requests:requests,loop:file.recipes.loops?[achievement] ?? 1,title:id,xuid:"0")
         }
         return SyncedTitle(template:file.template,recipes:file.recipes)
     }

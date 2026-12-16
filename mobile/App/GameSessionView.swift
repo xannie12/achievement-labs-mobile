@@ -38,6 +38,16 @@ struct QueueView: View {
                             }.labsTile()
                         }
                         else { VStack(alignment:.leading,spacing:8) { Text("Choose a game").font(.headline); Text("Open a game from Library, or enter a Title ID in Session Settings.").font(.subheadline).foregroundStyle(.secondary) }.labsTile() }
+                        if let game, m.statsTitleID == game.id, !m.statsRows.isEmpty {
+                            VStack(alignment:.leading,spacing:10) {
+                                HStack { Text("Stats").font(.headline); Spacer(); Button("Refresh") { Task { await m.refreshStats() } }.font(.caption).disabled(m.statsLoading) }
+                                ForEach(m.statsRows) { row in
+                                    HStack { Text(row.definition.displayName).font(.subheadline); Spacer(); Text(row.currentValue ?? "Not confirmed").font(.subheadline).foregroundStyle(.secondary) }
+                                    if row.id != m.statsRows.last?.id { Divider() }
+                                }
+                                if !m.statsStatus.isEmpty { Text(m.statsStatus).font(.caption).foregroundStyle(.secondary) }
+                            }.labsTile()
+                        }
                         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),alignment:.top),count:window.size.width >= 650 && window.size.width > window.size.height ? 2 : 1),alignment:.leading,spacing:12) {
                             queueTile
                         }
@@ -66,7 +76,7 @@ struct QueueView: View {
             }
             .task(id:m.queueTitle) { do { try await Task.sleep(nanoseconds:400_000_000);try Task.checkCancellation();await m.lookupTitle(m.queueTitle) } catch {} }
             .task(id:(game?.id ?? "") + "|" + (m.account?.xuid ?? "")) {
-                if let game { await m.readPlaytime(game.id) }
+                if let game { await m.readPlaytime(game.id); await m.loadStats(game) }
             }
         }
     }

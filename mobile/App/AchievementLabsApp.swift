@@ -141,7 +141,7 @@ struct AchievementView: View {
         List {
             Section {
                 GameHeader(game:m.gameForTitle(game.id) ?? game)
-                if let status = m.catalogue?.index[game.id] { Text("Event data: \(status.classification) · \(status.count) mobile mappings").font(.caption).foregroundStyle(.secondary) }
+                if let status = m.catalogue?.index[game.id] { Text("Event data: \(status.displayClassification) · \(status.count) mobile mappings").font(.caption).foregroundStyle(.secondary) }
                 HStack {
                     Button("Open Game Session") { if !selected.isEmpty { m.enqueue(m.rows.filter { selected.contains($0.id) }, game:game) }; m.openGameSession(game) }
                     Spacer()

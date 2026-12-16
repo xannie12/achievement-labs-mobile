@@ -61,10 +61,13 @@ public final class Core {
    if(data.length>180*1024||!hash(data).equals(digest))throw new Exception("QR checksum failed.");JSONObject p=new JSONObject(text(data));if("ALQ1".equals(format)){if(data.length>128*1024)throw new Exception("Queue QR too large.");return new JSONObject().put("queue",p);}if(p.getString("key").length()!=43||un64(p.getString("file")).length>128*1024)throw new Exception("Invalid QR transfer.");return new JSONObject().put("key",p.getString("key")).put("file",p.getString("file"));
   }
  }
- static List<String> payloads(String template,JSONArray requests,String title,String xuid,long now)throws Exception{
-  numeric(title);numeric(xuid);if(requests.length()<1||requests.length()>1000)throw new Exception("Invalid mapping.");List<String> result=new ArrayList<>();String stamp=Instant.ofEpochMilli(now).toString(),session=UUID.randomUUID().toString();
-  for(int n=0;n<requests.length();n++){
-   String body=template.startsWith("\ufeff")?template.substring(1):template;JSONArray ops=requests.getJSONArray(n);if(ops.length()<1||ops.length()>100)throw new Exception("Invalid mapping operations.");
+ static List<String> payloads(String template,JSONArray requests,String title,String xuid,long now)throws Exception{return payloads(template,requests,1,title,xuid,now);}
+ // Loop is the total number of sends of the request list (upstream catalog PR #20 / desktop PR #119),
+ // each send with a fresh sequence value; capped at 2,000 sends. Loop absent means one send.
+ static List<String> payloads(String template,JSONArray requests,int loop,String title,String xuid,long now)throws Exception{
+  numeric(title);numeric(xuid);if(requests.length()<1||requests.length()>1000||loop<1||(long)requests.length()*loop>2000)throw new Exception("Invalid mapping.");List<String> result=new ArrayList<>();String stamp=Instant.ofEpochMilli(now).toString(),session=UUID.randomUUID().toString();
+  for(int n=0;n<requests.length()*loop;n++){
+   String body=template.startsWith("\ufeff")?template.substring(1):template;JSONArray ops=requests.getJSONArray(n%requests.length());if(ops.length()<1||ops.length()>100)throw new Exception("Invalid mapping operations.");
    for(int i=0;i<ops.length();i++){JSONObject op=ops.getJSONObject(i);String target=op.getString("target"),value=op.getString("value");if(target.isEmpty()||!body.contains(target)||value.length()>1024*1024)throw new Exception("Mapping does not match template.");int count=(body.length()-body.replace(target,"").length())/target.length();if((long)body.length()+(long)count*(value.length()-target.length())>2*1024*1024)throw new Exception("Payload expansion limit.");body=body.replace(target,value);}
    body=body.replace("REPLACESEQ",Long.toString(now+n)).replace("REPLACETIME",stamp).replace("REPLACEXUID",xuid).replace("REPLACESESSIONGUID",session);
    if(body.matches("(?s).*REPLACE[A-Z0-9_]+.*"))throw new Exception("Unresolved event placeholder.");JSONObject base=new JSONObject(body).getJSONObject("data").getJSONObject("baseData");if(!base.optString("titleId").equals(title))throw new Exception("Wrong title in mapping.");uuid(base.getString("serviceConfigId"));result.add(new JSONObject(body).toString());

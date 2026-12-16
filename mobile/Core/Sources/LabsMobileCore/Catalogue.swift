@@ -2,9 +2,17 @@ import Foundation
 
 public struct MappingStatus: Codable {
     public var count: Int; public var classification: String; public var reason: String?
+    public var underConstruction: Bool = false
+    /// Upstream Under Construction label (catalog PR #23): warning instead of plain Partially Supported.
+    public var displayClassification: String { underConstruction ? "Under Construction" : classification }
 }
 public struct Replacement: Codable { public let target: String; public let value: String }
-public struct MobileRecipes: Codable { public let recipes: [String: [[Replacement]]] }
+public struct MobileRecipes: Codable {
+    public let recipes: [String: [[Replacement]]]
+    /// Optional per-achievement Loop count (upstream catalog format): total sends of the request list.
+    public let loops: [String: Int]?
+    public init(recipes: [String: [[Replacement]]], loops: [String: Int]? = nil) { self.recipes = recipes; self.loops = loops }
+}
 public struct PackDocument: Codable {
     public let schemaVersion: Int; public let titles: [PackTitle]
 }
@@ -76,7 +84,7 @@ public final class Catalogue {
     }
     private func refreshIndex() {
         var next: [String: MappingStatus] = [:]
-        for (title, entry) in entries { next[title] = MappingStatus(count:entry.count,classification:entry.classification,reason:entry.reason) }
+        for (title, entry) in entries { next[title] = MappingStatus(count:entry.count,classification:entry.classification,reason:entry.reason,underConstruction:entry.underConstruction == true) }
         for (title, value) in synced where entries[title] == nil { next[title] = MappingStatus(count:value.recipes.recipes.count,classification:"Testing · synced",reason:nil) }
         index = next
     }
@@ -110,10 +118,14 @@ public final class Catalogue {
     public func payloads(title: String, achievement: String, xuid: String) throws -> [String] {
         let value = try value(title)
         guard let requests = value.recipes.recipes[achievement] else { throw LabsError.message("No verified mobile mapping for this achievement.") }
-        return try Self.build(template: value.template, requests: requests, title: title, xuid: xuid)
+        return try Self.build(template: value.template, requests: requests, loop: value.recipes.loops?[achievement] ?? 1, title: title, xuid: xuid)
     }
-    public static func build(template: String, requests: [[Replacement]], title: String, xuid: String, date: Date = Date()) throws -> [String] {
-        guard JSON.numeric(title), JSON.numeric(xuid), !requests.isEmpty, requests.count <= 1000 else { throw LabsError.message("Invalid mapping identity or request count.") }
+    /// Loop is the total number of sends of the request list (upstream catalog PR #20 / desktop PR #119),
+    /// each send with a fresh sequence value; capped at 2,000 sends. Loop absent means one send.
+    public static func build(template: String, requests: [[Replacement]], loop: Int = 1, title: String, xuid: String, date: Date = Date()) throws -> [String] {
+        guard JSON.numeric(title), JSON.numeric(xuid), !requests.isEmpty, requests.count <= 1000,
+              loop >= 1, requests.count * loop <= 2000 else { throw LabsError.message("Invalid mapping identity or request count.") }
+        let requests = Array(repeating: requests, count: loop).flatMap { $0 }
         let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let stamp = formatter.string(from: date); let session = UUID().uuidString.lowercased()
         return try requests.enumerated().map { n, operations in
@@ -144,7 +156,7 @@ public final class Catalogue {
             for (id,requests) in value.recipes.recipes {
                 recipeCount += 1
                 guard JSON.numeric(id), recipeCount <= 50000, !requests.isEmpty, requests.count <= 100, requests.allSatisfy({ !$0.isEmpty && $0.count <= 100 }) else { throw LabsError.message("Invalid synced recipe.") }
-                _ = try Self.build(template:value.template,requests:requests,title:title,xuid:"0")
+                _ = try Self.build(template:value.template,requests:requests,loop:value.recipes.loops?[id] ?? 1,title:title,xuid:"0")
             }
             guard !value.recipes.recipes.isEmpty else { continue }; merged[title] = value; count += 1
         }
