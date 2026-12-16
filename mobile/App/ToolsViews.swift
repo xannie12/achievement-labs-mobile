@@ -367,8 +367,8 @@ struct SocialListView: View {
         Form {
             Section {
                 if !loaded {
-                    Button("Load \(list.rawValue.lowercased())") { loadMore(reset: true) }
-                        .disabled(working || m.account == nil)
+                    Text(m.account == nil ? "Sign in first." : "Loading...")
+                        .font(.caption).foregroundStyle(.secondary)
                 } else if people.isEmpty {
                     Text("Nobody on this list.").font(.caption).foregroundStyle(.secondary)
                 }
@@ -405,6 +405,7 @@ struct SocialListView: View {
             if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
             if m.account == nil { Section { Text("Sign in first.").font(.caption).foregroundStyle(.secondary) } }
         }.navigationTitle(list.rawValue).navigationBarTitleDisplayMode(.inline).labsPage()
+        .task { if !loaded && m.account != nil { loadMore(reset: true) } }
         .confirmationDialog("Remove this person?", isPresented: Binding(get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } }), titleVisibility: .visible) {
             Button("Remove \(pendingRemove?.gamertag.isEmpty == false ? pendingRemove!.gamertag : "person")", role: .destructive) {
                 guard let person = pendingRemove else { return }
