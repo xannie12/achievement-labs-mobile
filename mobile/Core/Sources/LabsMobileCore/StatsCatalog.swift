@@ -158,7 +158,7 @@ public struct StatDefinition: Equatable, Identifiable {
 
 public enum StatsWriteMode: Equatable { case event, title }
 
-/// One editable stat row for the Game Session Stats Editor.
+/// One dormant stat row (editor UI removed 2026-12-16; writes proven not to take).
 public struct StatEditorRow: Equatable, Identifiable {
     public let titleId: String
     public let definition: StatDefinition

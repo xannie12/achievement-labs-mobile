@@ -271,7 +271,6 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
     r.append("Catalog revision: ").append(catalogue.revision).append(", ").append(catalogue.ready()).append(" titles with event data\n");
     r.append("Stats catalog revision: ").append(stats==null?0:stats.revision).append("\n");
     r.append(Stats.diagnosticsLines(disk.optJSONObject("statWrites"),a==null?"":a.optString("xuid")));
-    if(!statsDiagnostics.isEmpty())r.append("Stats: ").append(statsDiagnostics).append("\n");
     if(!playtimeDiagnostics.isEmpty())r.append("Playtime: ").append(playtimeDiagnostics).append("\n");
     r.append("Event token status: ").append(eventTokenProbeStatus.isEmpty()?"No status yet":eventTokenProbeStatus).append("\n");
     r.append("Spoofing: ").append(spoofStatus).append("\n");

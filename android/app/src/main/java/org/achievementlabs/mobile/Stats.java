@@ -5,7 +5,7 @@ import java.io.File;
 import java.time.Instant;
 import java.util.*;
 import java.util.regex.*;
-// Stats Editor data and writes. Definitions come only from the signed v1 catalog
+// Dormant stat data and writes (editing proven not to take 2026-12-16; UI removed). Definitions come only from the signed v1 catalog
 // (mobile-catalog/v1): the manifest is verified with the same catalog key as
 // mobile/v2 (CatalogFeed.verify), each title bundle is checked against the signed
 // manifest entry (sha256 and size), and both are cached in the app files dir, bundles

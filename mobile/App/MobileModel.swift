@@ -109,8 +109,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     private var generation = UUID()
     @AppStorage("continueQueueInBackground") var continueQueueInBackground = false
     @Published var transportDiagnostics = ""
-    /// Stats Editor (Game Session): rows exist only for a title the signed
-    /// v1 catalog lists with editable stats; anything else shows nothing.
+    /// Dormant stat rows: editing proven not to take (2026-12-16), UI removed;
+    /// code kept for a future captured-schema mapping effort.
     @Published var statsRows: [StatEditorRow] = []
     @Published var statsTitleID = ""
     @Published var statsLoading = false
@@ -1014,12 +1014,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         } else { lines.append("Account: signed out") }
         lines.append("")
         lines.append("Catalog: \(eventSyncStatus)")
-        if !statsDiagnostics.isEmpty { lines.append("Stats: " + statsDiagnostics) }
         if !playtimeDiagnostics.isEmpty { lines.append("Playtime: " + playtimeDiagnostics) }
-        if let write = statSubmissions.lastWrite, write.xuid == account?.xuid {
-            let name = write.displayName == write.name ? write.name : write.displayName + " (" + write.name + ")"
-            lines.append("Stats write: \(name) = \(write.value) · \(write.status) · Title \(write.titleId) · " + write.at.formatted(date:.abbreviated,time:.standard))
-        }
         if !sessionStatus.isEmpty { lines.append("Session: \(sessionStatus)") }
         if !eventTokenProbeStatus.isEmpty { lines.append("Event token status: \(eventTokenProbeStatus)") }
         lines.append("")
