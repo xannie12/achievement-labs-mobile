@@ -35,6 +35,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var gameSessionNavigation = 0
     @Published var error: String? {
         didSet {
+            // Navigation cancels in-flight loads; that is not a user error.
+            if let value = error, value.contains("CancellationError") { error = nil; return }
             guard let value = error, let range = value.range(of: " Server said:") else { return }
             error = String(value[..<range.lowerBound]) + " Details are in Settings, then Diagnostics."
         }
@@ -443,7 +445,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 profile.eventToken = credentials.eventToken; profile.loginProfile = credentials.loginProfile; profile.refreshToken = credentials.refreshToken; profile.authorizationExpiresAt = credentials.authorizationExpiresAt; try saveAccount(profile); profileArtVersion += 1 }
             catch { status = "Library loaded; profile details could not refresh." }
             lastLibraryRefresh = Date(); status = "Loaded \(games.count) titles." }
-        catch { self.error = error.localizedDescription; status = "Refresh failed; previous library retained." }
+        catch is CancellationError { }
+        catch { if !Task.isCancelled { self.error = error.localizedDescription; status = "Refresh failed; previous library retained." } }
     }
     func load(_ game: Game) async {
         guard let account, !busy else { return }; busy = true; defer { busy = false }; let version = generation
@@ -461,7 +464,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             // Never overwrite valid legacy/library progress with an empty response.
             if !loaded.isEmpty, (!game.legacy || loaded.filter(\.unlocked).count >= game.unlocked), let i = games.firstIndex(where: { $0.id == game.id }) { games[i].unlocked = loaded.filter(\.unlocked).count; games[i].total = loaded.count }
             status = "Loaded \(loaded.count) achievements."
-        } catch { self.error = error.localizedDescription }
+        } catch is CancellationError { }
+        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
     func unavailable(_ row: Achievement, game: Game) -> String? {
         if game.legacy { return "Xbox 360/GFWL achievements are read-only on mobile." }
@@ -1048,8 +1052,9 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             guard version == generation, !Task.isCancelled else { return }
             if let minutes { playedHours[title] = minutes / 60; playtimeDiagnostics = "MinutesPlayed \(Int(minutes.rounded())) for Title \(title)." }
             else { playtimeDiagnostics = "Xbox returned no MinutesPlayed for Title \(title); Time played not confirmed." }
+        } catch is CancellationError { return
         } catch {
-            guard version == generation else { return }
+            guard version == generation, !Task.isCancelled else { return }
             playtimeDiagnostics = "MinutesPlayed fetch failed for Title \(title). " + error.localizedDescription
         }
     }
@@ -1300,6 +1305,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             do {
                 let found = try await discoverStatValues(bundle: bundle, titleId: game.id)
                 discovered = found.values; resolvedScid = found.serviceConfigId ?? resolvedScid
+            } catch is CancellationError { return
             } catch { discoveryError = error }
             guard current() else { return }
             var rows: [StatEditorRow]
@@ -1328,8 +1334,9 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 statsDiagnostics += " Current values could not be read. " + discoveryError.localizedDescription
                 statsStatus = "Current values could not be read. Details are in Settings, then Diagnostics."
             }
+        } catch is CancellationError { return
         } catch {
-            guard current() else { return }
+            guard current(), !Task.isCancelled else { return }
             statsRows = []; statsBundle = nil
             rememberTransport(error)
             statsDiagnostics = "Stats catalog load failed for \(game.name). " + error.localizedDescription
@@ -1363,8 +1370,9 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             statsDiagnostics = "Stats refresh: returned \(discovered.count) values, matched \(matched) of \(statsRows.count) rows for Title \(title)."
             statsStatus = statsRows.contains { $0.pendingSubmittedValue != nil }
                 ? "Values refreshed. Submitted value not confirmed by Xbox yet." : "Values refreshed."
+        } catch is CancellationError { return
         } catch {
-            guard statsLoadToken == token, version == generation else { return }
+            guard statsLoadToken == token, version == generation, !Task.isCancelled else { return }
             seedPendingFromLastWrite(); applyPendingStatSubmissions(to:&statsRows,xuid:account.xuid)
             rememberTransport(error)
             statsDiagnostics = "Stat values could not be refreshed. " + error.localizedDescription
