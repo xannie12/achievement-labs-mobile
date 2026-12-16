@@ -322,6 +322,7 @@ struct SocialCleanupView: View {
                             }
                         }
                         Button("Clear", role: .destructive) { pendingClear = list }
+                            .buttonStyle(.borderless)
                             .disabled(working || m.account == nil || counts[list] == 0)
                     }
                 }
@@ -382,6 +383,7 @@ struct SocialListView: View {
                         }
                         Spacer()
                         Button("Remove", role: .destructive) { pendingRemove = person }
+                            .buttonStyle(.borderless)
                             .disabled(working)
                     }
                 }
