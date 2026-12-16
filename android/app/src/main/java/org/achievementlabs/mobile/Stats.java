@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.*;
 import java.util.regex.*;
 // Stats Editor data and writes. Definitions come only from the signed v1 catalog
-// (achievement-labs-catalog/v1): the manifest is verified with the same catalog key as
+// (mobile-catalog/v1): the manifest is verified with the same catalog key as
 // mobile/v2 (CatalogFeed.verify), each title bundle is checked against the signed
 // manifest entry (sha256 and size), and both are cached in the app files dir, bundles
 // keyed by their sha256. Event-based stats are sent through the existing collector
@@ -14,7 +14,7 @@ import java.util.regex.*;
 // through statswrite. Errors are short and plain: no raw server text reaches the UI.
 final class Stats {
  interface Xbox { JSONObject call(String url,String auth,String version,String method,JSONObject body)throws Exception; }
- static final String ROOT="/achievement-labs-catalog/v1/",BASE="https://achievement-labs.github.io"+ROOT;
+ static final String ROOT="/mobile-catalog/v1/",BASE="https://xannie12.github.io"+ROOT;
  static final String MANIFEST=BASE+"manifest.json",SIGNATURE=MANIFEST+".sig";
  static final int MANIFEST_LIMIT=8*1024*1024,BUNDLE_LIMIT=8*1024*1024,MAX_TITLES=20000,MAX_STATS=5000;
  static final long MANIFEST_MAX_AGE=3600000L;
@@ -52,10 +52,12 @@ final class Stats {
   int rev=j.optInt("revision",-1);
   if(rev<0)throw plain("Stats catalog could not be read.");
   if(rev<minimumRevision)throw plain("Stats catalog is older than the installed one. Existing stats data retained.");
-  JSONObject titles=j.optJSONObject("statsTitles");
-  if(titles==null||titles.length()>MAX_TITLES)throw plain("Stats catalog limit exceeded.");
-  for(Iterator<String> it=titles.keys();it.hasNext();){
-   String id=it.next();JSONObject e=titles.optJSONObject(id);
+  // Editable stats live in bundles under both manifest sections; merge
+  // them by title id, with the statsTitles entry winning a duplicate.
+  JSONObject entries=entries(j);
+  if(entries.length()>MAX_TITLES)throw plain("Stats catalog limit exceeded.");
+  for(Iterator<String> it=entries.keys();it.hasNext();){
+   String id=it.next();JSONObject e=entries.optJSONObject(id);
    if(e==null||!id.matches("[0-9]{1,10}"))throw plain("Invalid stats catalog title.");
    Matcher m=PATH.matcher(e.optString("path"));String sha=e.optString("sha256");int size=e.optInt("size",0);
    if(!m.matches()||!m.group(1).equals(id)||!CatalogFeed.HEX.matcher(sha).matches()
@@ -63,6 +65,20 @@ final class Stats {
     throw plain("Invalid stats catalog title.");
   }
   return j;
+ }
+
+ // Both manifest sections merged by title id; statsTitles wins duplicates.
+ static JSONObject entries(JSONObject manifest)throws Exception{
+  JSONObject merged=new JSONObject();
+  for(String section:new String[]{"titles","statsTitles"}){
+   if(!manifest.has(section)||manifest.isNull(section))continue;
+   JSONObject titles=manifest.optJSONObject(section);
+   if(titles==null)throw plain("Invalid stats catalog title.");
+   for(Iterator<String> it=titles.keys();it.hasNext();){
+    String id=it.next();merged.put(id,titles.opt(id));
+   }
+  }
+  return merged;
  }
 
  JSONObject cachedManifest(){
@@ -104,7 +120,7 @@ final class Stats {
 
  void prune(JSONObject j)throws Exception{
   Set<String> keep=new HashSet<>(Arrays.asList("manifest.json","manifest.json.sig"));
-  JSONObject titles=j.getJSONObject("statsTitles");
+  JSONObject titles=entries(j);
   for(Iterator<String> it=titles.keys();it.hasNext();)
    keep.add(titles.getJSONObject(it.next()).getString("sha256")+".json");
   File[] files=folder.listFiles();
@@ -177,7 +193,7 @@ final class Stats {
 
  JSONObject entry(String title,boolean force)throws Exception{
   Core.numeric(title);
-  JSONObject titles=manifest(force).getJSONObject("statsTitles");
+  JSONObject titles=entries(manifest(force));
   return titles.optJSONObject(title);
  }
 

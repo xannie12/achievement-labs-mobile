@@ -4,12 +4,12 @@ public class CoreTests {
  @Test public void androidUpdaterIgnoresOtherPlatformsAndUntrustedDownloads()throws Exception{
   assertEquals("https://github.com/xannie12/achievement-labs-mobile",Updater.REPOSITORY);
   assertEquals("https://api.github.com/repos/xannie12/achievement-labs-mobile/releases?per_page=100",Updater.RELEASES_API);
-  assertEquals("https://achievement-labs.github.io/achievement-labs-catalog/mobile/v2/index.json",CatalogFeed.INDEX);
+  assertEquals("https://xannie12.github.io/mobile-catalog/mobile/v2/index.json",CatalogFeed.INDEX);
   assertTrue(Net.publicData(new URL(CatalogFeed.INDEX)));assertTrue(Net.publicData(new URL(CatalogFeed.SIGNATURE)));
   assertTrue(Net.publicData(new URL(CatalogFeed.BASE+"titles/7.0123456789ab.json")));
   assertFalse(Net.publicData(new URL(CatalogFeed.BASE+"titles/7.json")));
-  assertFalse(Net.publicData(new URL("https://achievement-labs.github.io/achievement-labs-catalog/mobile/catalogue.json")));
-  assertFalse(Net.publicData(new URL("https://achievement-labs.github.io/other/catalogue.json")));
+  assertFalse(Net.publicData(new URL("https://xannie12.github.io/mobile-catalog/mobile/catalogue.json")));
+  assertFalse(Net.publicData(new URL("https://xannie12.github.io/other/catalogue.json")));
   String page="https://github.com/xannie12/achievement-labs-mobile/releases/tag/android-v0.3.0";
   String download="https://github.com/xannie12/achievement-labs-mobile/releases/download/android-v0.3.0/GamerscoreLabs-Android-0.3.0.apk";
   JSONObject asset=new JSONObject().put("name","GamerscoreLabs-Android-0.3.0.apk").put("browser_download_url",download).put("size",100).put("digest","sha256:"+"a".repeat(64));

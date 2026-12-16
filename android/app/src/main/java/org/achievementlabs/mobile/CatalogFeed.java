@@ -6,12 +6,12 @@ import java.security.*;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.*;
 import java.util.regex.*;
-// Signed per-title event catalog (Achievement-Labs/achievement-labs-catalog, mobile/v2). The app ships no event data:
+// Signed per-title event catalog (xannie12/mobile-catalog, mobile/v2). The app ships no event data:
 // it verifies index.json against the catalog key, then downloads one title's recipes when that title is opened.
 final class CatalogFeed {
- static final String ROOT="/achievement-labs-catalog/mobile/v2/",BASE="https://achievement-labs.github.io"+ROOT,INDEX=BASE+"index.json",SIGNATURE=INDEX+".sig";
- // keys/catalog-signing-public.pem in the catalog repository (ECDSA P-256, SubjectPublicKeyInfo).
- static final String PUBLIC_KEY="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiIaqzqlQ/shFS/tYo29/IajITEX4btn8NSaCx3tCVYWy1fkvBGWWqYIGKg5uouLJ93m5mFNYg8Nk7QfDDUoYEw==";
+ static final String ROOT="/mobile-catalog/mobile/v2/",BASE="https://xannie12.github.io"+ROOT,INDEX=BASE+"index.json",SIGNATURE=INDEX+".sig";
+ // keys/catalog-signing-public.pem in the Gamerscore Labs catalog repository (ECDSA P-256, SubjectPublicKeyInfo).
+ static final String PUBLIC_KEY="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpR/G8qR7tTcwvLTSvBIwYC4GFv2sTnvdwN2EfWq3clqh6VX5Fr1omRn1+AQZnXPSiLVDrExDnUPG6N7673tTwg==";
  static String publicKey=PUBLIC_KEY; // replaced only by unit tests, which sign with an ephemeral key
  static final int INDEX_LIMIT=8*1024*1024,SIGNATURE_LIMIT=1024,TITLE_LIMIT=4*1024*1024,MAX_TITLES=20000;
  static final Pattern PATH=Pattern.compile("titles/([0-9]{1,10})\\.([0-9a-f]{12})\\.json"),HEX=Pattern.compile("[0-9a-f]{64}");

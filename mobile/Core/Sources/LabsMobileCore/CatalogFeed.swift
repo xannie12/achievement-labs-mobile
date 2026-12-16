@@ -21,22 +21,22 @@ public struct CatalogIndex: Codable {
 }
 struct CatalogTitleFile: Codable { let titleId: String; let template: String; let recipes: MobileRecipes }
 
-/// Signed per-title event catalog (Achievement-Labs/achievement-labs-catalog, mobile/v2). The app ships no event
+/// Signed per-title event catalog (xannie12/mobile-catalog, mobile/v2). The app ships no event
 /// data: it verifies index.json against the catalog key, then downloads one title's recipes when that title is opened.
 public enum CatalogFeed {
-    public static let root = "/achievement-labs-catalog/mobile/v2/"
-    public static let base = "https://achievement-labs.github.io" + root
+    public static let root = "/mobile-catalog/mobile/v2/"
+    public static let base = "https://xannie12.github.io" + root
     public static let index = URL(string: base + "index.json")!
     public static let signature = URL(string: base + "index.json.sig")!
-    /// keys/catalog-signing-public.pem in the catalog repository (ECDSA P-256, SubjectPublicKeyInfo).
-    public static let releaseKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiIaqzqlQ/shFS/tYo29/IajITEX4btn8NSaCx3tCVYWy1fkvBGWWqYIGKg5uouLJ93m5mFNYg8Nk7QfDDUoYEw=="
+    /// keys/catalog-signing-public.pem in the Gamerscore Labs catalog repository (ECDSA P-256, SubjectPublicKeyInfo).
+    public static let releaseKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpR/G8qR7tTcwvLTSvBIwYC4GFv2sTnvdwN2EfWq3clqh6VX5Fr1omRn1+AQZnXPSiLVDrExDnUPG6N7673tTwg=="
     /// Replaced only by unit tests, which sign with an ephemeral key.
     static var publicKey = releaseKey
     public static let indexLimit = 8*1024*1024, signatureLimit = 1024, titleLimit = 4*1024*1024, maxTitles = 20000
     static let titlePath = #"^titles/[0-9]{1,10}\.[0-9a-f]{12}\.json$"#
 
     public static func allowed(_ url: URL) -> Bool {
-        guard url.scheme == "https", url.host == "achievement-labs.github.io", url.user == nil, url.query == nil else { return false }
+        guard url.scheme == "https", url.host == "xannie12.github.io", url.user == nil, url.query == nil else { return false }
         if url.path.hasPrefix(root) {
             let rest = String(url.path.dropFirst(root.count))
             return rest == "index.json" || rest == "index.json.sig" || rest.range(of:titlePath,options:.regularExpression) != nil

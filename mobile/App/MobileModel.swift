@@ -1145,7 +1145,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         do {
             let manifest = try await loadStatsManifest()
             guard current() else { return }
-            guard let entry = manifest.statsTitles[game.id] else {
+            guard let entry = manifest.entries[game.id] else {
                 statsRows = []; statsBundle = nil; statsTitleID = game.id; return
             }
             let bundle = try await loadStatsBundle(game, entry: entry)

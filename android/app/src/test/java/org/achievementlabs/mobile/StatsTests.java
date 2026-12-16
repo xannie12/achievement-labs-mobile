@@ -69,17 +69,21 @@ public class StatsTests {
    .put("template","{}").put("stats",stats).toString());
  }
  void publish(int revision)throws Exception{
-  JSONObject titles=new JSONObject();
+  JSONObject titles=new JSONObject(),statsTitles=new JSONObject();
   for(String[] spec:new String[][]{{"7","Seven"},{"8","Eight"}}){
    byte[] bundle=spec[0].equals("7")?eventBundle():titleBundle();
    String sha=Core.hash(bundle),path="titles/"+spec[0]+"."+sha.substring(0,12)+".json";
-   titles.put(spec[0],new JSONObject().put("name",spec[1]).put("path",path)
-    .put("sha256",sha).put("size",bundle.length).put("revision",2));
+   JSONObject entry=new JSONObject().put("name",spec[1]).put("path",path)
+    .put("sha256",sha).put("size",bundle.length).put("revision",2);
+   // Seven lives only in titles; Eight is duplicated, statsTitles wins.
+   titles.put(spec[0],spec[0].equals("8")
+    ?new JSONObject(entry.toString()).put("name","Eight (titles copy)"):entry);
+   if(spec[0].equals("8"))statsTitles.put(spec[0],entry);
    served.put(Stats.BASE+path,bundle);
   }
   byte[] manifest=Core.utf(new JSONObject().put("schema",1).put("revision",revision)
-   .put("generatedUtc","2026-12-15T00:00:00Z").put("titles",new JSONObject())
-   .put("statsTitles",titles).toString());
+   .put("generatedUtc","2026-12-15T00:00:00Z").put("titles",titles)
+   .put("statsTitles",statsTitles).toString());
   served.put(Stats.MANIFEST,manifest);served.put(Stats.SIGNATURE,sign(manifest));
  }
  Stats stats(){
@@ -115,11 +119,13 @@ public class StatsTests {
   assertTrue(Net.publicData(new URL(Stats.SIGNATURE)));
   assertTrue(Net.publicData(new URL(Stats.BASE+"titles/7.0123456789ab.json")));
   assertFalse(Net.publicData(new URL(Stats.BASE+"titles/7.json")));
-  assertFalse(Net.publicData(new URL("https://achievement-labs.github.io/achievement-labs-catalog/v1/other.json")));
+  assertFalse(Net.publicData(new URL("https://xannie12.github.io/mobile-catalog/v1/other.json")));
  }
 
  @Test public void eventStatsLoadCurrentAndBuildTypedPayloads()throws Exception{
   publish(2);Stats stats=stats();
+  assertEquals("Seven",stats.entry("7",false).getString("name"));
+  assertEquals("Eight",stats.entry("8",false).getString("name"));
   JSONObject loaded=stats.load(account,"7",false);
   assertTrue(loaded.getBoolean("supported"));assertEquals("event",loaded.getString("mode"));
   JSONObject gold=loaded.getJSONArray("stats").getJSONObject(0);

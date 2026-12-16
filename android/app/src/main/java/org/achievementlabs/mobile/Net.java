@@ -5,7 +5,7 @@ import java.io.*;
 import java.util.*;
 public final class Net {
  static final class HttpFailure extends Exception { final int status; HttpFailure(int code,String message){super(message);status=code;} }
- static boolean publicData(URL target){String host=target.getHost();return host.equals("displaycatalog.mp.microsoft.com")||host.equals("raw.githubusercontent.com")||host.equals("api.github.com")||(host.equals("achievement-labs.github.io")&&CatalogFeed.feedPath(target.getPath()))||(host.equals("dbox.tools")&&target.getPath().equals("/api/title_ids/"));}
+ static boolean publicData(URL target){String host=target.getHost();return host.equals("displaycatalog.mp.microsoft.com")||host.equals("raw.githubusercontent.com")||host.equals("api.github.com")||(host.equals("xannie12.github.io")&&CatalogFeed.feedPath(target.getPath()))||(host.equals("dbox.tools")&&target.getPath().equals("/api/title_ids/"));}
  static String read(String url,String method,String authorization,String version,String body,Map<String,String> extra,int limit)throws Exception{return Core.text(raw(url,method,authorization,version,body,extra,limit));}
  // Public GitHub release assets: github.com redirects to a signed githubusercontent.com URL; every hop is checked.
  static final String RELEASE_ASSETS="https://github.com/Achievement-Labs/achievement-labs/releases/download/";

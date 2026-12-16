@@ -1,9 +1,9 @@
 import Foundation
 import CryptoKit
 
-/// One title in the signed v1 catalog manifest. Only `statsTitles` entries are
-/// decoded and validated; the manifest's achievement `titles` dictionary is
-/// not needed for stats and is ignored.
+/// One title in the signed v1 catalog manifest. Editable stats live in
+/// bundles listed under both `titles` and `statsTitles`, so both sections
+/// are decoded and validated.
 public struct StatsManifestEntry: Codable, Equatable {
     public let name: String?
     public let path: String?
@@ -18,7 +18,24 @@ public struct StatsManifest: Codable {
     public let schema: Int
     public let revision: Int
     public let generatedUtc: String?
+    public let titles: [String: StatsManifestEntry]
     public let statsTitles: [String: StatsManifestEntry]
+    /// Both manifest sections merged by title id. A title listed in both
+    /// keeps its `statsTitles` entry.
+    public var entries: [String: StatsManifestEntry] {
+        titles.merging(statsTitles) { _, statsEntry in statsEntry }
+    }
+}
+extension StatsManifest {
+    private enum CodingKeys: String, CodingKey { case schema, revision, generatedUtc, titles, statsTitles }
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schema = try container.decode(Int.self, forKey: .schema)
+        revision = try container.decode(Int.self, forKey: .revision)
+        generatedUtc = try container.decodeIfPresent(String.self, forKey: .generatedUtc)
+        titles = try container.decodeIfPresent([String: StatsManifestEntry].self, forKey: .titles) ?? [:]
+        statsTitles = try container.decodeIfPresent([String: StatsManifestEntry].self, forKey: .statsTitles) ?? [:]
+    }
 }
 
 public enum StatValueType: String, Equatable {
@@ -179,13 +196,13 @@ public struct UserStatValue: Equatable {
     public init(name: String, value: String, type: String? = nil) { self.name = name; self.value = value; self.type = type }
 }
 
-/// Signed stats catalog (achievement-labs-catalog v1). The manifest is
+/// Signed stats catalog (Gamerscore Labs catalog v1). The manifest is
 /// verified with the same catalog key and signature format as mobile/v2
 /// (see CatalogFeed.verify); each title bundle is checked against the
 /// sha256 and size in its signed manifest entry.
 public enum StatsCatalog {
-    public static let root = "/achievement-labs-catalog/v1/"
-    public static let base = "https://achievement-labs.github.io" + root
+    public static let root = "/mobile-catalog/v1/"
+    public static let base = "https://xannie12.github.io" + root
     public static let manifestURL = URL(string: base + "manifest.json")!
     public static let signatureURL = URL(string: base + "manifest.json.sig")!
     public static let manifestLimit = 8*1024*1024, bundleLimit = 8*1024*1024, maxTitles = 20000
@@ -204,8 +221,8 @@ public enum StatsCatalog {
         guard manifest.revision >= minimumRevision else {
             throw LabsError.message("Stats catalog is older than the installed one. Existing stats data retained.")
         }
-        guard manifest.statsTitles.count <= maxTitles else { throw LabsError.message("Stats catalog limit exceeded.") }
-        for (id, entry) in manifest.statsTitles {
+        guard manifest.entries.count <= maxTitles else { throw LabsError.message("Stats catalog limit exceeded.") }
+        for (id, entry) in manifest.entries {
             let invalid = LabsError.message("Invalid stats catalog title.")
             guard JSON.numeric(id), id.count <= 10,
                   let path = entry.path, let sha = entry.sha256, let size = entry.size,

@@ -33,7 +33,7 @@ final class StatsCatalogTests: XCTestCase {
         XCTAssertTrue(CatalogFeed.allowed(URL(string: StatsCatalog.base + "titles/1012187815.0123456789ab.json")!))
         XCTAssertFalse(CatalogFeed.allowed(URL(string: StatsCatalog.base + "titles/1012187815.json")!))
         XCTAssertFalse(CatalogFeed.allowed(URL(string: StatsCatalog.base + "manifest.json?x=1")!))
-        XCTAssertFalse(CatalogFeed.allowed(URL(string: "https://example.com/achievement-labs-catalog/v1/manifest.json")!))
+        XCTAssertFalse(CatalogFeed.allowed(URL(string: "https://example.com/mobile-catalog/v1/manifest.json")!))
         XCTAssertTrue(CatalogFeed.allowed(CatalogFeed.index))
     }
 
@@ -45,12 +45,18 @@ final class StatsCatalogTests: XCTestCase {
         let manifestEntry = entry(for: bundle)
         let manifestData = try JSON.data([
             "schema": 1, "revision": 21, "generatedUtc": "2026-12-13T16:37:11Z",
-            "titles": ["1012187815": ["name": "Syndrome"]],
+            "titles": ["1012187815": ["name": "Syndrome (titles copy)", "path": manifestEntry.path!, "sha256": manifestEntry.sha256!, "size": manifestEntry.size!, "revision": 16],
+                       "267695549": ["name": "Fortnite", "path": "titles/267695549.0123456789ab.json", "sha256": String(repeating: "0123456789ab", count: 5) + "0123", "size": 1024, "revision": 16]],
             "statsTitles": ["1012187815": ["name": "Syndrome", "path": manifestEntry.path!, "sha256": manifestEntry.sha256!, "size": manifestEntry.size!, "revision": 16]],
         ])
         let signature = Data((try key.signature(for: manifestData).rawRepresentation.base64EncodedString() + "\n").utf8)
         let manifest = try StatsCatalog.manifest(manifestData, signature: signature, minimumRevision: 21)
         XCTAssertEqual(manifest.statsTitles["1012187815"]?.path, manifestEntry.path)
+        // Stats in the titles section are found too, and a duplicate id
+        // keeps its statsTitles entry.
+        XCTAssertEqual(manifest.entries["267695549"]?.name, "Fortnite")
+        XCTAssertEqual(manifest.entries["1012187815"]?.name, "Syndrome")
+        XCTAssertEqual(manifest.entries.count, 2)
         XCTAssertThrowsError(try StatsCatalog.manifest(manifestData, signature: signature, minimumRevision: 22))
         var tampered = manifestData; tampered[tampered.count - 2] ^= 1
         XCTAssertThrowsError(try StatsCatalog.manifest(tampered, signature: signature, minimumRevision: 0))
