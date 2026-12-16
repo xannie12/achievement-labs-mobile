@@ -1181,7 +1181,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 return
             }
             statsBundle = bundle; statsRows = rows; statsTitleID = game.id
-            if mode == .title, let discoveryError {
+            if let discoveryError {
                 rememberTransport(discoveryError)
                 statsDiagnostics = "Current stat values could not be read for \(game.name). " + discoveryError.localizedDescription
                 statsStatus = "Current values could not be read. Details are in Settings, then Diagnostics."

@@ -285,7 +285,7 @@ final class Stats {
   Map<String,String> values=new LinkedHashMap<>(),types=new HashMap<>(),originals=new HashMap<>();
   String error="";
   try{discover(account,scid,values,types,originals);}
-  catch(Exception e){if(mode.equals("title"))error=e.getMessage();}
+  catch(Exception e){error=e.getMessage();}
   JSONArray rows=new JSONArray();
   if(mode.equals("event")){
    List<String> names=new ArrayList<>();

@@ -201,10 +201,16 @@ public struct XboxService {
         return "https://userstats.xboxlive.com/users/xuid(\(account.xuid))/scids/\(scid)/stats"
     }
     /// Every stat userstats holds for this title, used to discover
-    /// title-based stats and to read current values.
+    /// title-based stats and to read current values. An account with no
+    /// userstats record for the title reads as 404, which is an empty
+    /// list (rows show Not confirmed), not a failure.
     public func userStats(scid: String, account: Account) async throws -> [UserStatValue] {
-        let data = try await request(try statsPath(account, scid: scid), authorization: account.authorization, version: "2")
-        return try StatsCatalog.parseUserStats(data)
+        do {
+            let data = try await request(try statsPath(account, scid: scid), authorization: account.authorization, version: "2")
+            return try StatsCatalog.parseUserStats(data)
+        } catch let error as XboxHTTPFailure where error.status == 404 {
+            return []
+        }
     }
     /// One stat's current value and revision. A stat that was never set
     /// reads as 404, which is a previous revision of zero, not a failure.

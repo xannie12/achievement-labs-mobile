@@ -6,7 +6,7 @@ public class StatsTests {
  static final String SCID7="00000000-0000-0000-0000-000000000007",SCID8="00000000-0000-0000-0000-000000000008";
  KeyPair keys;File folder;Map<String,byte[]> served=new HashMap<>();
  List<String> xboxCalls=new ArrayList<>();JSONObject patchBody;String patchVersion,patchUrl;
- String killsValue="3";long killsRevision=100;
+ String killsValue="3";long killsRevision=100;int userStatsStatus=200;
  JSONObject account;
 
  @Before public void setup()throws Exception{
@@ -92,6 +92,8 @@ public class StatsTests {
    if(b.length>limit)throw new Exception("too large");return b;
   },(url,auth,version,method,body)->{
    xboxCalls.add(method+" "+version+" "+url);
+   if(userStatsStatus!=200&&url.endsWith("/stats"))
+    throw new Net.HttpFailure(userStatsStatus,"HTTP "+userStatsStatus);
    if(url.contains("/scids/"+SCID7+"/stats"))
     return new JSONObject().put("stats",new JSONArray()
      .put(new JSONObject().put("name","AddGold").put("value",5)));
@@ -144,6 +146,26 @@ public class StatsTests {
   assertTrue(named.contains("\"Id\":\"a\\\"b\""));
   try{stats.eventPayloads(account,"7","AddGold.Value","1.5");fail("Integer stat must reject decimals");}
   catch(Exception expected){assertEquals("Enter a whole number.",expected.getMessage());}
+ }
+
+ @Test public void userStatsList404IsEmptyAndOtherErrorsSurface()throws Exception{
+  publish(2);Stats stats=stats();
+  // No userstats record for the title: rows load with no current value.
+  userStatsStatus=404;
+  JSONObject loaded=stats.load(account,"7",false);
+  assertTrue(loaded.getBoolean("supported"));
+  assertEquals("",loaded.getString("error"));
+  assertTrue(loaded.getJSONArray("stats").getJSONObject(0).isNull("current"));
+  JSONObject title=stats.load(account,"8",false);
+  assertTrue(title.getBoolean("supported"));
+  assertEquals(0,title.getJSONArray("stats").length());
+  // Other failures surface short, rows still load for event stats.
+  userStatsStatus=500;
+  JSONObject failed=stats.load(account,"7",false);
+  assertTrue(failed.getBoolean("supported"));
+  assertTrue(failed.getJSONArray("stats").length()>0);
+  assertTrue(failed.getString("error").contains("did not accept"));
+  assertFalse(failed.getString("error").contains("500"));
  }
 
  @Test public void titleStatsDiscoverWriteAndReadBack()throws Exception{
