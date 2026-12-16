@@ -15,6 +15,16 @@ struct QueueView: View {
         return m.queue.filter { $0.achievement.name.localizedCaseInsensitiveContains(query) || $0.achievement.detail.localizedCaseInsensitiveContains(query) || $0.game.name.localizedCaseInsensitiveContains(query) }
     }
     private var searchingQueue:Bool { !queueSearch.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+    /// Row title without the catalog's trailing [Value]/[Rank] field tag;
+    /// display only, matching keeps the full display name.
+    private func statTitle(_ displayName:String) -> String {
+        var title=displayName.trimmingCharacters(in:.whitespacesAndNewlines)
+        for suffix in ["[Value]","[Rank]"] where title.hasSuffix(suffix) {
+            title=String(title.dropLast(suffix.count)).trimmingCharacters(in:.whitespacesAndNewlines)
+            break
+        }
+        return title.isEmpty ? displayName : title
+    }
     var body:some View {
         NavigationStack {
             GeometryReader { window in
@@ -42,7 +52,7 @@ struct QueueView: View {
                             VStack(alignment:.leading,spacing:10) {
                                 HStack { Text("Stats").font(.headline); Spacer(); Button("Refresh") { Task { await m.refreshStats() } }.font(.caption).disabled(m.statsLoading) }
                                 ForEach(m.statsRows) { row in
-                                    HStack { Text(row.definition.displayName).font(.subheadline); Spacer(); Text(row.currentValue ?? "Not confirmed").font(.subheadline).foregroundStyle(.secondary) }
+                                    HStack { Text(statTitle(row.definition.displayName)).font(.subheadline); Spacer(); Text(row.currentValue ?? "Not confirmed").font(.subheadline).foregroundStyle(.secondary) }
                                     if row.id != m.statsRows.last?.id { Divider() }
                                 }
                                 if !m.statsStatus.isEmpty { Text(m.statsStatus).font(.caption).foregroundStyle(.secondary) }
