@@ -30,6 +30,9 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var rowResults: [String: String] = [:]
     @Published var baseCompleted = Set<String>()
     @Published var selectedTab = 0
+    /// Bumped when Open Game Session is tapped so any pushed achievements
+    /// page or Find any game sheet dismisses instead of covering the tab.
+    @Published var gameSessionNavigation = 0
     @Published var error: String? {
         didSet {
             guard let value = error, let range = value.range(of: " Server said:") else { return }
@@ -227,6 +230,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             queueTitle = game.id; presenceTitle = game.id
         }
         else if queueTitle != game.id || presenceTitle != game.id { status = "Stop active sessions before changing games." }
+        gameSessionNavigation += 1
         selectedTab = 1
     }
     private func readWithAccount<T>(_ operation: (Account) async throws -> T) async throws -> T {
@@ -560,7 +564,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     func enqueue(_ selected: [Achievement], game: Game) {
         guard !running else { return }; queueTitle = game.id; titleDetails[game.id] = game
         let items = selected.filter { unavailable($0,game:game) == nil }.map { QueueItem(game:game,achievement:$0,delay:max(0,min(queueDelay,86400))) }
-        offerQueue(items, replaceTitle:false); selectedTab = 1
+        offerQueue(items, replaceTitle:false); gameSessionNavigation += 1; selectedTab = 1
     }
     private func offerQueue(_ items: [QueueItem], replaceTitle: Bool) {
         guard !items.isEmpty else { return }

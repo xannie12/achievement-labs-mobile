@@ -119,6 +119,7 @@ struct FindGamesView: View {
             }.labsPage().listSectionSpacing(4).navigationTitle("Find any game").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { dismiss() } } }
             .navigationDestination(item:$selected) { AchievementView(game:$0) }
+            .onChange(of: m.gameSessionNavigation) { _, _ in selected = nil; dismiss() }
             .task(id:request) {
                 guard request > 0 else { return }
                 // Returning from a game re-runs this task; keep the existing

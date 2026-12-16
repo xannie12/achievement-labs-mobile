@@ -118,6 +118,7 @@ struct LibraryView: View {
 
 struct AchievementView: View {
     @EnvironmentObject var m: MobileModel
+    @Environment(\.dismiss) private var dismiss
     let game: Game
     @State private var search = ""
     @State private var selected = Set<String>()
@@ -181,6 +182,7 @@ struct AchievementView: View {
         .labsPage().listSectionSpacing(4).navigationTitle("Achievements").navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Search achievements")
         .task(id: game.id) { await m.load(game) }
+        .onChange(of: m.gameSessionNavigation) { _, _ in dismiss() }
         .refreshable { await m.load(game) }
         .toolbar { Button { Task { await m.load(game) } } label: { Image(systemName: "arrow.clockwise") }.disabled(m.busy).accessibilityLabel("Refresh achievements") }
     }
