@@ -376,26 +376,42 @@ public enum StatsCatalog {
             var data = parsed["data"] as? [String: Any] ?? [:]
             var base = data["baseData"] as? [String: Any] ?? [:]
             guard JSON.string(base["titleId"]) == bundle.titleId else { throw LabsError.message("Stat event title does not match.") }
-            // Hypothesis test (2026-12-16): bare stat event names are
-            // accepted by the collector but never confirmed by Xbox.
-            // Qualify them like achievement recipes; revert by removing
-            // this block and qualifiedStatEventName.
-            if let name = parsed["name"] as? String {
-                parsed["name"] = qualifiedStatEventName(name, titleId: bundle.titleId)
-            }
-            if let name = base["name"] as? String {
-                base["name"] = qualifiedStatEventName(name, titleId: bundle.titleId)
-                data["baseData"] = base
-                parsed["data"] = data
+            // Hypothesis test (2026-12-16): stat templates carry only
+            // {"policies":0} metadata, while working achievement payloads
+            // carry the ext.metadata field schema
+            // {"f":{"baseData":{"f":{"properties":{"f":{field:4}}}}}}.
+            // Add the schema for the fields actually present, matching
+            // properties vs measurements placement. Event name stays the
+            // bare template name, isolating this from the failed
+            // qualified-name test. Revert by removing this block and
+            // metadataFieldSchema.
+            var ext = parsed["ext"] as? [String: Any] ?? [:]
+            var metadata = ext["metadata"] as? [String: Any] ?? ["policies": 0]
+            if metadata["f"] == nil, let schema = Self.metadataFieldSchema(base: base, value: value) {
+                metadata["f"] = schema
+                ext["metadata"] = metadata
+                parsed["ext"] = ext
             }
             return String(decoding: try JSON.data(parsed), as: UTF8.self)
         }
     }
-    /// Bare template event names become Microsoft.XboxLive.T<titleId>.<name>;
-    /// already-qualified (dotted) names pass through unchanged.
-    public static func qualifiedStatEventName(_ name: String, titleId: String) -> String {
-        guard !name.isEmpty, !name.contains("."), JSON.numeric(titleId) else { return name }
-        return "Microsoft.XboxLive.T\(titleId).\(name)"
+    /// ext.metadata "f" field schema for the properties/measurements
+    /// fields present in baseData, in the shape working achievement
+    /// payloads carry: {"baseData":{"f":{"measurements":{"f":{"Value":4}}}}}.
+    /// Field codes match catalog examples: 4, or 6 for a double
+    /// measurement. Nil when the payload carries no fields.
+    static func metadataFieldSchema(base: [String: Any], value: StatTypedValue) -> [String: Any]? {
+        var sections: [String: Any] = [:]
+        for section in ["properties", "measurements"] {
+            guard let fields = base[section] as? [String: Any], !fields.isEmpty else { continue }
+            var codes: [String: Any] = [:]
+            for field in fields.keys {
+                if section == "measurements", case .double = value { codes[field] = 6 } else { codes[field] = 4 }
+            }
+            sections[section] = ["f": codes]
+        }
+        guard !sections.isEmpty else { return nil }
+        return ["baseData": ["f": sections]]
     }
     private static func replacementValue(_ op: StatReplacementOp, raw: String, date: Date) throws -> String {
         switch op.type {

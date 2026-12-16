@@ -155,10 +155,15 @@ public class StatsTests {
   assertFalse(payloads.get(0).contains("REPLACE"));
   assertEquals("7",new JSONObject(payloads.get(0)).getJSONObject("data")
    .getJSONObject("baseData").getString("titleId"));
-  assertEquals("Microsoft.XboxLive.T7.AddGold",
-   new JSONObject(payloads.get(0)).getString("name"));
-  assertEquals("Microsoft.XboxLive.T7.AddGold",new JSONObject(payloads.get(0))
+  assertEquals("AddGold",new JSONObject(payloads.get(0)).getString("name"));
+  assertEquals("AddGold",new JSONObject(payloads.get(0))
    .getJSONObject("data").getJSONObject("baseData").getString("name"));
+  JSONObject metadata=new JSONObject(payloads.get(0)).getJSONObject("ext")
+   .getJSONObject("metadata");
+  assertEquals(0,metadata.getInt("policies"));
+  assertEquals(4,metadata.getJSONObject("f").getJSONObject("baseData")
+   .getJSONObject("f").getJSONObject("measurements").getJSONObject("f")
+   .getInt("Value"));
   assertTrue(stats.eventPayloads(account,"7","Legacy.Value","7").get(0).contains("\"Value\":7"));
   String named=stats.eventPayloads(account,"7","SetName.Id","a\"b").get(0);
   assertTrue(named.contains("\"Id\":\"a\\\"b\""));
@@ -166,14 +171,19 @@ public class StatsTests {
   catch(Exception expected){assertEquals("Enter a whole number.",expected.getMessage());}
  }
 
- @Test public void qualifiedStatEventName(){
-  // 1001 Spikes discriminating test case.
-  assertEquals("Microsoft.XboxLive.T1798197019.NumDeaths",
-   Stats.qualifiedStatEventName("NumDeaths","1798197019"));
-  assertEquals("Microsoft.XboxLive.T1798197019.NumDeaths",
-   Stats.qualifiedStatEventName("Microsoft.XboxLive.T1798197019.NumDeaths","1798197019"));
-  assertEquals("AddGold.Value",Stats.qualifiedStatEventName("AddGold.Value","7"));
-  assertEquals("",Stats.qualifiedStatEventName("","7"));
+ @Test public void metadataFieldSchema()throws Exception{
+  // 1001 Spikes discriminating test case: bare NumDeaths event,
+  // measurements Value, metadata f schema present.
+  JSONObject schema=Stats.metadataFieldSchema(new JSONObject(
+   "{\"name\":\"NumDeaths\",\"properties\":{},\"measurements\":{\"Value\":7}}"),7L);
+  JSONObject sections=schema.getJSONObject("baseData").getJSONObject("f");
+  assertEquals(4,sections.getJSONObject("measurements").getJSONObject("f").getInt("Value"));
+  assertFalse(sections.has("properties"));
+  JSONObject propertySchema=Stats.metadataFieldSchema(new JSONObject(
+   "{\"properties\":{\"Value\":\"390152200\"},\"measurements\":{}}"),"390152200");
+  assertEquals(4,propertySchema.getJSONObject("baseData").getJSONObject("f")
+   .getJSONObject("properties").getJSONObject("f").getInt("Value"));
+  assertNull(Stats.metadataFieldSchema(new JSONObject(),1L));
  }
 
  @Test public void collectMatchesRealShapedSources()throws Exception{

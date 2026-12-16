@@ -79,23 +79,37 @@ final class StatsCatalogTests: XCTestCase {
         XCTAssertFalse(bodies[0].contains("REPLACE"))
         XCTAssertFalse(bodies[0].contains("STATPAYLOADINPUT"))
         let event = try JSON.object(Data(bodies[0].utf8))
-        XCTAssertEqual(event["name"] as? String, "Microsoft.XboxLive.T1012187815.BMStatRuleSum")
+        XCTAssertEqual(event["name"] as? String, "BMStatRuleSum")
         let base = (event["data"] as! [String: Any])["baseData"] as! [String: Any]
         XCTAssertEqual(base["titleId"] as? String, "1012187815")
         let measurements = base["measurements"] as! [String: Any]
         XCTAssertEqual((measurements["AchievementID"] as? NSNumber)?.intValue, 22)
         XCTAssertTrue(bodies[0].contains(#""AchievementID":22"#))
-        XCTAssertEqual(base["name"] as? String, "Microsoft.XboxLive.T1012187815.BMStatRuleSum")
+        XCTAssertEqual(base["name"] as? String, "BMStatRuleSum")
+        let metadata = (event["ext"] as! [String: Any])["metadata"] as! [String: Any]
+        XCTAssertEqual((metadata["policies"] as? NSNumber)?.intValue, 0)
+        let schema = ((metadata["f"] as! [String: Any])["baseData"] as! [String: Any])["f"] as! [String: Any]
+        let schemaFields = (schema["measurements"] as! [String: Any])["f"] as! [String: Any]
+        XCTAssertEqual((schemaFields["AchievementID"] as? NSNumber)?.intValue, 4)
     }
 
-    func testQualifiedStatEventName() {
-        // 1001 Spikes discriminating test case.
-        XCTAssertEqual(StatsCatalog.qualifiedStatEventName("NumDeaths", titleId: "1798197019"),
-                       "Microsoft.XboxLive.T1798197019.NumDeaths")
-        XCTAssertEqual(StatsCatalog.qualifiedStatEventName("Microsoft.XboxLive.T1798197019.NumDeaths", titleId: "1798197019"),
-                       "Microsoft.XboxLive.T1798197019.NumDeaths")
-        XCTAssertEqual(StatsCatalog.qualifiedStatEventName("AddGold.Value", titleId: "7"), "AddGold.Value")
-        XCTAssertEqual(StatsCatalog.qualifiedStatEventName("", titleId: "7"), "")
+    func testMetadataFieldSchema() {
+        // 1001 Spikes discriminating test case: bare NumDeaths event,
+        // measurements Value, metadata f schema present.
+        let schema = StatsCatalog.metadataFieldSchema(
+            base: ["name": "NumDeaths", "properties": [String: Any](), "measurements": ["Value": 7]],
+            value: .integer(7))
+        let sections = (schema?["baseData"] as? [String: Any])?["f"] as? [String: Any]
+        let fields = (sections?["measurements"] as? [String: Any])?["f"] as? [String: Any]
+        XCTAssertEqual((fields?["Value"] as? NSNumber)?.intValue, 4)
+        XCTAssertNil(sections?["properties"])
+        let propertySchema = StatsCatalog.metadataFieldSchema(
+            base: ["properties": ["Value": "390152200"], "measurements": [String: Any]()],
+            value: .string("390152200"))
+        let propertySections = (propertySchema?["baseData"] as? [String: Any])?["f"] as? [String: Any]
+        let propertyFields = (propertySections?["properties"] as? [String: Any])?["f"] as? [String: Any]
+        XCTAssertEqual((propertyFields?["Value"] as? NSNumber)?.intValue, 4)
+        XCTAssertNil(StatsCatalog.metadataFieldSchema(base: [:], value: .integer(1)))
     }
 
     func testTitleBasedModeAndEmptyStatsDiscovery() throws {

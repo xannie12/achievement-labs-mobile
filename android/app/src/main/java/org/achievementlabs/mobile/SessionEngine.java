@@ -93,7 +93,7 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
     }
     // Event stats often stay unconfirmed on refresh for a while; persist
     // the submitted value so the row, edit sheet and diagnostics keep it.
-    Stats.recordSubmitted(statStore(),owner,title,name,value,"Submitted with qualified event name, refresh to verify",now);
+    Stats.recordSubmitted(statStore(),owner,title,name,value,"Submitted with metadata schema, refresh to verify",now);
     save();
     notice="Stat submitted. Refresh to verify.";
     return new JSONObject().put("name",name).put("status","Submitted, refresh to verify")

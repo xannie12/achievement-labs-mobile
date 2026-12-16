@@ -776,26 +776,50 @@ final class Stats {
     throw plain("Stat data is incomplete for this game.");
    JSONObject parsed;
    try{parsed=new JSONObject(payload);}catch(JSONException e){throw plain("Stat data is incomplete for this game.");}
-   // Hypothesis test (2026-12-16): bare stat event names are accepted
-   // by the collector but never confirmed by Xbox. Qualify them like
-   // achievement recipes; revert by removing this block and
-   // qualifiedStatEventName.
-   if(parsed.has("name"))parsed.put("name",qualifiedStatEventName(parsed.optString("name"),title));
+   // Hypothesis test (2026-12-16): stat templates carry only
+   // {"policies":0} metadata, while working achievement payloads carry
+   // the ext.metadata field schema
+   // {"f":{"baseData":{"f":{"properties":{"f":{field:4}}}}}}. Add the
+   // schema for the fields actually present, matching properties vs
+   // measurements placement. Event name stays the bare template name,
+   // isolating this from the failed qualified-name test. Revert by
+   // removing this block and metadataFieldSchema.
    JSONObject base=parsed.optJSONObject("data")==null?null
     :parsed.optJSONObject("data").optJSONObject("baseData");
-   if(base!=null&&base.has("name"))
-    base.put("name",qualifiedStatEventName(base.optString("name"),title));
+   if(base!=null){
+    JSONObject ext=parsed.optJSONObject("ext");
+    if(ext==null){ext=new JSONObject();parsed.put("ext",ext);}
+    JSONObject metadata=ext.optJSONObject("metadata");
+    if(metadata==null){metadata=new JSONObject().put("policies",0);ext.put("metadata",metadata);}
+    if(!metadata.has("f")){
+     JSONObject schema=metadataFieldSchema(base,typed);
+     if(schema!=null)metadata.put("f",schema);
+    }
+   }
    out.add(parsed.toString());
   }
   return out;
  }
 
- // Bare template event names become Microsoft.XboxLive.T<titleId>.<name>;
- // already-qualified (dotted) names pass through unchanged.
- static String qualifiedStatEventName(String name,String title){
-  if(name==null||name.isEmpty()||name.contains(".")||title==null
-   ||!title.matches("[0-9]+"))return name;
-  return "Microsoft.XboxLive.T"+title+"."+name;
+ // ext.metadata "f" field schema for the properties/measurements fields
+ // present in baseData, in the shape working achievement payloads carry:
+ // {"baseData":{"f":{"measurements":{"f":{"Value":4}}}}}. Field codes
+ // match catalog examples: 4, or 6 for a double measurement. Null when
+ // the payload carries no fields.
+ static JSONObject metadataFieldSchema(JSONObject base,Object typed)throws JSONException{
+  JSONObject sections=new JSONObject();
+  for(String section:new String[]{"properties","measurements"}){
+   JSONObject fields=base.optJSONObject(section);
+   if(fields==null||fields.length()==0)continue;
+   JSONObject codes=new JSONObject();
+   for(Iterator<String> it=fields.keys();it.hasNext();){
+    String field=it.next();
+    codes.put(field,section.equals("measurements")&&typed instanceof Double?6:4);
+   }
+   sections.put(section,new JSONObject().put("f",codes));
+  }
+  if(sections.length()==0)return null;
+  return new JSONObject().put("baseData",new JSONObject().put("f",sections));
  }
 
  boolean isEvent(String title)throws Exception{
