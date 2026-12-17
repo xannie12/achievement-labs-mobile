@@ -20,7 +20,7 @@ public final class BrowserLogin {
     private static let scope = "service::user.auth.xboxlive.com::MBI_SSL"
     private static let redirect = "https://login.live.com/oauth20_desktop.srf"
     private static func b64(_ d: Data) -> String { d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
-    public init(session: URLSession = .shared, profile: LoginProfile = .ios) {
+    public init(session: URLSession = .shared, profile: LoginProfile = .desktop) {
         self.profile = profile
         self.session = session
         verifier = Self.b64(Data((0..<32).map { _ in UInt8.random(in: 0...255) }))

@@ -89,7 +89,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var titleDetails: [String:Game] = [:]
     @Published var checkedCompletion = Set<String>()
     @Published var scanningCompletion = false
-    @AppStorage("loginProfile") var loginProfile = LoginProfile.ios.rawValue
+    @AppStorage("loginProfile") var loginProfile = LoginProfile.desktop.rawValue
     private var savedTotals: [String:Int] = [:]
     private var verifiedUnlocked: [String:Int] = [:]
     private var verifiedNames: [String:String] = [:]
@@ -523,6 +523,9 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 if let failure = error as? XboxHTTPFailure {
                     titleUnlockDiagnostics = "Title unlock failed for \(game.name) (Title \(game.id), achievement \(row.id)). " + failure.diagnostic.replacingOccurrences(of: "\n", with: " · ")
                 } else { titleUnlockDiagnostics = "Title unlock failed for \(game.name) (Title \(game.id), achievement \(row.id)). " + error.localizedDescription }
+                if let failure = error as? XboxHTTPFailure, failure.status == 412, account.loginProfile == LoginProfile.ios.rawValue {
+                    throw LabsError.message("Title unlocks need the Xbox desktop sign-in profile. Switch it in Settings, sign in again, then retry.")
+                }
                 throw error
             }
         }
