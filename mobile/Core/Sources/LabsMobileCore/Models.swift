@@ -128,6 +128,39 @@ public enum Tokens {
         guard let d = Data(base64Encoded: b), let j = try? JSON.object(d), let exp = j["exp"] as? Double else { return }
         guard exp > Date().timeIntervalSince1970 + 60 else { throw LabsError.message("This token has expired. Paste a current token.") }
     }
+    /// Diagnostics only: sandbox/title/device claims from the authorization
+    /// JWT payload, decoded locally. Never includes the token, user hash,
+    /// XUID or any identity claim.
+    public static func claimsLine(authorization: String, profile: String) -> String {
+        let jwt = authorization.split(separator: ";").last.map(String.init) ?? ""
+        let parts = jwt.split(separator: ".", omittingEmptySubsequences: false)
+        var payload: [String: Any] = [:]
+        if parts.count == 3 {
+            var b = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            b += String(repeating: "=", count: (4 - b.count % 4) % 4)
+            if let d = Data(base64Encoded: b), let j = try? JSON.object(d) { payload = j }
+        }
+        func find(_ key: String, _ value: Any) -> Any? {
+            if let object = value as? [String: Any] {
+                if let found = object[key] { return found }
+                for child in object.values { if let found = find(key, child) { return found } }
+            } else if let array = value as? [Any] {
+                for child in array { if let found = find(key, child) { return found } }
+            }
+            return nil
+        }
+        func clean(_ value: Any?) -> String {
+            guard let value else { return "absent" }
+            let text = (value as? String) ?? (value as? NSNumber).map { $0.stringValue } ?? ""
+            let safe = text.filter { $0.isLetter || $0.isNumber || "._-".contains($0) }
+            return safe.isEmpty ? "absent" : String(safe.prefix(64))
+        }
+        var expiry = "unknown"
+        if let exp = find("exp", payload) as? NSNumber, exp.doubleValue > 0 {
+            expiry = Date(timeIntervalSince1970: exp.doubleValue).formatted(date: .abbreviated, time: .shortened)
+        }
+        return "Token claims: profile \(profile) · sbx \(clean(find("sbx", payload))) · tid \(clean(find("tid", payload))) · device \(clean(find("dty", payload))) \(clean(find("dvr", payload))) · expires \(expiry)"
+    }
 }
 
 public enum ServiceDates {

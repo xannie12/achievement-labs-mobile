@@ -267,6 +267,7 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
     r.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n\n");
     r.append("Account: ").append(a==null?"Not connected":a.optString("gamertag")).append("\n");
     r.append("Sign-in profile: ").append(a==null?"None":a.optString("loginProfile","Manual / none")).append("\n");
+    if(a!=null)r.append(Core.tokenClaimsLine(a.optString("authorization"),a.optString("loginProfile","Manual / none"))).append("\n");
     r.append("Event token: ").append(a==null||a.optString("eventToken").isEmpty()?"None saved":"Saved, expiry "+(EventTokenLifetime.expiry(a)==null?"unknown":EventTokenLifetime.expiry(a))).append("\n\n");
     r.append("Catalog revision: ").append(catalogue.revision).append(", ").append(catalogue.ready()).append(" titles with event data\n");
     r.append("Stats catalog revision: ").append(stats==null?0:stats.revision).append("\n");

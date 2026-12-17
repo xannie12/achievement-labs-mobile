@@ -23,6 +23,13 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try Tokens.normalize("x:XBL3.0 x=123;e30.\(expired).sig", event: true))
         XCTAssertNoThrow(try Tokens.normalize("x:XBL3.0 x=123;a.b.c.d.e", event: true))
     }
+    func testTokenClaimsLineShowsOnlySafeClaims() throws {
+        let line = Tokens.claimsLine(authorization: "XBL3.0 x=hash;eyJhbGciOiAibm9uZSJ9.eyJzYngiOiAiUkVUQUlMIiwgImV4cCI6IDE4OTM0NTYwMDAsICJ4ZGkiOiB7ImR0eSI6ICJpT1MiLCAiZHZyIjogIjAuMC4wIn0sICJ4dGkiOiB7InRpZCI6IDEyMzQ1fSwgInh1aSI6IFt7InhpZCI6ICI5OTkiLCAidWhzIjogInNlY3JldCJ9XX0.sig", profile: "Xbox iOS")
+        XCTAssertTrue(line.contains("profile Xbox iOS")); XCTAssertTrue(line.contains("sbx RETAIL"))
+        XCTAssertTrue(line.contains("tid 12345")); XCTAssertTrue(line.contains("device iOS 0.0.0"))
+        XCTAssertFalse(line.contains("secret")); XCTAssertFalse(line.contains("999")); XCTAssertFalse(line.contains("hash"))
+        XCTAssertTrue(Tokens.claimsLine(authorization: "XBL3.0 x=hash;opaque", profile: "Xbox desktop").contains("sbx absent"))
+    }
     func testCollectorRejection() throws {
         for response in [#"{"acc":0}"#, #"{"acc":1,"rej":1}"#, #"{"efi":{"0":"all"}}"#, #"{"TokenCrackingFailure":true}"#, #"{"efi":{"0":[1]}}"#] {
             XCTAssertThrowsError(try XboxService.validateCollector(Data(response.utf8)))

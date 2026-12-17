@@ -1,6 +1,13 @@
 package org.achievementlabs.mobile;
 import org.junit.Test;import static org.junit.Assert.*;import org.json.*;import java.nio.file.*;import java.net.URL;import java.util.*;import javax.crypto.*;import javax.crypto.spec.*;
 public class CoreTests {
+ @Test public void tokenClaimsLineShowsOnlySafeClaims(){
+  String line=Core.tokenClaimsLine("XBL3.0 x=hash;eyJhbGciOiAibm9uZSJ9.eyJzYngiOiAiUkVUQUlMIiwgImV4cCI6IDE4OTM0NTYwMDAsICJ4ZGkiOiB7ImR0eSI6ICJpT1MiLCAiZHZyIjogIjAuMC4wIn0sICJ4dGkiOiB7InRpZCI6IDEyMzQ1fSwgInh1aSI6IFt7InhpZCI6ICI5OTkiLCAidWhzIjogInNlY3JldCJ9XX0.sig","Xbox iOS");
+  assertTrue(line.contains("profile Xbox iOS"));assertTrue(line.contains("sbx RETAIL"));
+  assertTrue(line.contains("tid 12345"));assertTrue(line.contains("device iOS 0.0.0"));
+  assertFalse(line.contains("secret"));assertFalse(line.contains("999"));assertFalse(line.contains("hash"));
+  assertTrue(Core.tokenClaimsLine("XBL3.0 x=hash;opaque","Xbox desktop").contains("sbx absent"));
+ }
  @Test public void androidUpdaterIgnoresOtherPlatformsAndUntrustedDownloads()throws Exception{
   assertEquals("https://github.com/xannie12/achievement-labs-mobile",Updater.REPOSITORY);
   assertEquals("https://api.github.com/repos/xannie12/achievement-labs-mobile/releases?per_page=100",Updater.RELEASES_API);

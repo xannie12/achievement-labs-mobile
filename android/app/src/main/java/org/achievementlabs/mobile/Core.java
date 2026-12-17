@@ -74,6 +74,26 @@ public final class Core {
   }return result;
  }
  static void collectorAck(String body)throws Exception{if(body.isEmpty())return;JSONObject j=new JSONObject(body);Object fail=j.opt("TokenCrackingFailure");if((fail!=null&&fail!=JSONObject.NULL&&!Boolean.FALSE.equals(fail))||j.optInt("rej",0)>0||(j.has("acc")&&j.optInt("acc",0)==0))throw new Exception("Collector rejected the event; refresh your event token.");JSONObject efi=j.optJSONObject("efi");if(efi!=null)for(Iterator<String> it=efi.keys();it.hasNext();){Object v=efi.get(it.next());if("all".equals(v)||(v instanceof JSONArray&&((JSONArray)v).length()>0))throw new Exception("Collector rejected the event.");}}
+ // Diagnostics only: sandbox/title/device claims from the authorization JWT
+ // payload, decoded locally. Never includes token, user hash or XUID.
+ static String tokenClaimsLine(String authorization,String profile){
+  JSONObject payload=new JSONObject();
+  try{String jwt=authorization.substring(authorization.lastIndexOf(';')+1);String[] parts=jwt.split("\\.",-1);
+   if(parts.length==3)payload=new JSONObject(text(Base64.getUrlDecoder().decode(parts[1])));}catch(Exception ignored){}
+  String expiry="unknown";Object exp=findClaim(payload,"exp");
+  if(exp instanceof Number&&((Number)exp).longValue()>0)expiry=Instant.ofEpochSecond(((Number)exp).longValue()).toString();
+  return "Token claims: profile "+profile+" \u00b7 sbx "+cleanClaim(findClaim(payload,"sbx"))+" \u00b7 tid "+cleanClaim(findClaim(payload,"tid"))+" \u00b7 device "+cleanClaim(findClaim(payload,"dty"))+" "+cleanClaim(findClaim(payload,"dvr"))+" \u00b7 expires "+expiry;
+ }
+ static Object findClaim(Object value,String key){
+  if(value instanceof JSONObject){JSONObject o=(JSONObject)value;if(o.has(key)&&!o.isNull(key))return o.opt(key);
+   for(Iterator<String> it=o.keys();it.hasNext();){Object found=findClaim(o.opt(it.next()),key);if(found!=null)return found;}}
+  else if(value instanceof JSONArray){JSONArray a=(JSONArray)value;for(int i=0;i<a.length();i++){Object found=findClaim(a.opt(i),key);if(found!=null)return found;}}
+  return null;
+ }
+ static String cleanClaim(Object value){
+  if(value==null)return "absent";String text=value instanceof Number?String.valueOf(value):value instanceof String?(String)value:"";
+  String safe=text.replaceAll("[^A-Za-z0-9._-]","");return safe.isEmpty()?"absent":safe.substring(0,Math.min(64,safe.length()));
+ }
  static boolean newer(String a,String b){try{String[] x=a.split("\\."),y=b.split("\\.");if(x.length!=3||y.length!=3)return false;for(int i=0;i<3;i++){int v=Integer.parseInt(x[i]),w=Integer.parseInt(y[i]);if(v!=w)return v>w;}return false;}catch(Exception e){return false;}}
 }
 
