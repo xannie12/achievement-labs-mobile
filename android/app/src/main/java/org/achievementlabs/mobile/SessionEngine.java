@@ -284,6 +284,8 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
    case "copyGamerpic":return Tools.copyGamerpic(auth(),p.getString("gamertag"));
    case "identityLookup":return Tools.identityLookup(auth(),p.getString("query"));
    case "storeConvert":return Tools.storeConvert(p.getString("query"),p.optBoolean("byProduct",true));
+   case "followSearch":return Tools.followSearch(auth(),p.getString("gamertag"));
+   case "followSet":return Tools.followSet(auth(),p.getString("xuid"),p.optBoolean("follow"));
    case "socialCount":return Tools.socialCount(auth(),p.getString("list"));
    case "socialPage":return Tools.socialPage(auth(),p.getString("list"),p.optInt("skip",0));
    case "socialRemoveOne":return Tools.socialRemoveOne(auth(),p.getString("list"),p.getString("xuid"));

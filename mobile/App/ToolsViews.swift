@@ -298,8 +298,33 @@ struct SocialCleanupView: View {
     @State private var pendingClear: SocialList?
     @State private var status = ""
     @State private var working = false
+    @State private var followTag = ""
+    @State private var followProfile: FollowProfile?
     var body: some View {
         Form {
+            Section("Follow a gamertag") {
+                TextField("Gamertag", text: $followTag).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .onSubmit { searchFollow() }
+                Button("Search") { searchFollow() }
+                    .disabled(working || m.account == nil || followTag.trimmingCharacters(in: .whitespaces).isEmpty)
+                if let profile = followProfile {
+                    HStack(spacing: 12) {
+                        GameArt(url: profile.gamerpic, size: 56).clipShape(Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(profile.gamertag).font(.headline)
+                            if let score = profile.gamerscore { Text("\(score.formatted())G").font(.caption).foregroundStyle(.secondary) }
+                            if !profile.presence.isEmpty { Text(profile.presence).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                    HStack(spacing: 16) {
+                        if let n = profile.followers { Text("\(n.formatted()) followers").font(.caption) }
+                        if let n = profile.following { Text("\(n.formatted()) following").font(.caption) }
+                        if let n = profile.friends { Text("\(n.formatted()) friends").font(.caption) }
+                    }
+                    Button(profile.isFollowing ? "Unfollow" : "Follow") { toggleFollow(profile) }
+                        .disabled(working)
+                }
+            }
             Section("Your lists") {
                 Button("Load counts") {
                     working = true
@@ -347,6 +372,31 @@ struct SocialCleanupView: View {
             if let pendingClear {
                 Text("This permanently removes \(counts[pendingClear].map { "all \($0.formatted()) people" } ?? "everyone") on your \(pendingClear.rawValue) list. The other lists are not touched. This cannot be undone.")
             }
+        }
+    }
+    private func searchFollow() {
+        working = true
+        Task {
+            let tag = followTag
+            if let found = await m.runTool({ account, api in try await SocialCleanup(service: api).followProfile(gamertag: tag, account: account) }) {
+                followProfile = found; status = ""
+            }
+            working = false
+        }
+    }
+    private func toggleFollow(_ profile: FollowProfile) {
+        working = true
+        Task {
+            let done = await m.runTool { account, api -> Bool in
+                try await SocialCleanup(service: api).setFollowing(!profile.isFollowing, target: profile.xuid, account: account)
+                return true
+            }
+            if done == true {
+                followProfile?.isFollowing.toggle()
+                status = profile.isFollowing ? "Unfollowed \(profile.gamertag)." : "Following \(profile.gamertag)."
+                counts[.following] = nil
+            }
+            working = false
         }
     }
 }

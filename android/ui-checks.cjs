@@ -152,3 +152,16 @@ assert.match(run(`gamerpicSettings()`),/Real Tag/);
 assert.match(run(`gamerpicSettings()`),/Use this gamerpic/);
 run(`copyResult=null;`);
 console.log('Gamerpic tab shows copy search and result with Use this gamerpic.');
+
+run(`followTag='';followResult=null;`);
+assert.match(run(`toolsSettings()`),/Follow a gamertag/);
+assert.match(run(`toolsSettings()`),/id="followTag"/);
+run(`followResult={xuid:'111',gamertag:'Alpha',gamerscore:12345,gamerpic:'https://example.com/a.png',followers:400,following:12,friends:3,presence:'Online',isFollowing:false};`);
+assert.match(run(`toolsSettings()`),/Alpha/);
+assert.match(run(`toolsSettings()`),/12,345G/);
+assert.match(run(`toolsSettings()`),/400 followers/);
+assert.match(run(`toolsSettings()`),/>Follow</);
+run(`followResult.isFollowing=true;`);
+assert.match(run(`toolsSettings()`),/>Unfollow</);
+run(`followResult=null;`);
+console.log('Friends and followers shows follow search, decoration card and Follow/Unfollow.');

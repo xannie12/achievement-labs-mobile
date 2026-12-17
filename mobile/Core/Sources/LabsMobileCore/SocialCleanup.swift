@@ -29,6 +29,26 @@ public struct SocialPage {
     public var hasMore: Bool { rawCount > 0 && (total.map { (value: Int) -> Bool in nextSkip < value } ?? (rawCount >= SocialCleanup.pageSize)) }
 }
 
+
+/// Decoration card for the follow tool.
+public struct FollowProfile: Equatable {
+    public let xuid: String
+    public let gamertag: String
+    public let gamerscore: Int?
+    public let gamerpic: String
+    public let followers: Int?
+    public let following: Int?
+    public let friends: Int?
+    public let presence: String
+    public var isFollowing: Bool
+    public init(xuid: String, gamertag: String, gamerscore: Int?, gamerpic: String,
+                followers: Int?, following: Int?, friends: Int?, presence: String, isFollowing: Bool) {
+        self.xuid = xuid; self.gamertag = gamertag; self.gamerscore = gamerscore
+        self.gamerpic = gamerpic; self.followers = followers; self.following = following
+        self.friends = friends; self.presence = presence; self.isFollowing = isFollowing
+    }
+}
+
 /// Reads people lists from peoplehub in pages and removes people through
 /// the social service bulk remove endpoint. Destructive by design:
 /// callers must confirm with the user first. The social service rate
@@ -176,5 +196,63 @@ public struct SocialCleanup {
             if start + 10 < xuids.count { try await Task.sleep(nanoseconds: 2_000_000_000) }
         }
         return removed
+    }
+
+    static func followProfile(from root: [String: Any], xuid: String, gamertag: String, isFollowing: Bool) -> FollowProfile {
+        let entry = (root["people"] as? [[String: Any]])?.first ?? root
+        func text(_ keys: [String]) -> String {
+            for key in keys { let value = JSON.string(entry[key]); if !value.isEmpty { return value } }
+            return ""
+        }
+        func number(_ keys: [String]) -> Int? {
+            for key in keys {
+                if let n = entry[key] as? NSNumber { return n.intValue }
+                if let value = entry[key] as? String, let n = Int(value) { return n }
+            }
+            return nil
+        }
+        let tag = text(["gamertag", "modernGamertag", "uniqueModernGamertag", "displayName"])
+        let presenceDetail = entry["presenceDetail"] as? [String: Any]
+        var presence = text(["presenceText", "presenceState"])
+        if presence.isEmpty, let detail = presenceDetail {
+            presence = JSON.string(detail["presenceText"] ?? detail["state"] ?? detail["status"])
+        }
+        return FollowProfile(
+            xuid: xuid,
+            gamertag: tag.isEmpty ? gamertag : tag,
+            gamerscore: number(["gamerScore", "gamerscore", "Gamerscore"]),
+            gamerpic: text(["displayPicRaw", "gamerpic", "displayPicUrlRaw"]),
+            followers: number(["followerCount", "followersCount", "followers"]),
+            following: number(["followingCount", "followedCount", "following"]),
+            friends: number(["friendCount", "friendsCount", "friends"]),
+            presence: presence,
+            isFollowing: isFollowing)
+    }
+
+    private func followURL(me: String, target: String) -> String {
+        "https://social.xboxlive.com/users/xuid(\(me))/people/xuid(\(target))?app_name=xbox_on_windows&app_ctx=user_profile"
+    }
+
+    /// Decoration card plus current following state for a gamertag.
+    public func followProfile(gamertag: String, account: Account) async throws -> FollowProfile {
+        let found = try await IdentityLookup(service: service).lookup(gamertag: gamertag, account: account)
+        guard found.xuid != account.xuid else { throw LabsError.message("That is your account.") }
+        let root = try JSON.object(try await service.toolRequest(
+            "https://peoplehub.xboxlive.com/users/me/people/xuids(\(found.xuid))/decoration/detail,preferredColor,presenceDetail",
+            account: account, version: "5"))
+        var following = false
+        do {
+            _ = try await service.toolRequest(followURL(me: account.xuid, target: found.xuid), account: account)
+            following = true
+        } catch let error as XboxHTTPFailure where error.status == 404 {
+            following = false
+        }
+        return Self.followProfile(from: root, xuid: found.xuid, gamertag: found.gamertag, isFollowing: following)
+    }
+
+    public func setFollowing(_ follow: Bool, target: String, account: Account) async throws {
+        guard JSON.numeric(target), target != account.xuid else { throw LabsError.message("Invalid account.") }
+        _ = try await service.toolRequest(followURL(me: account.xuid, target: target),
+                                          account: account, method: follow ? "PUT" : "DELETE")
     }
 }

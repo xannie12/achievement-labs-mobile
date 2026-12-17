@@ -303,12 +303,15 @@ final class Tools {
  static JSONObject copiedGamerpic(JSONObject account,String gamertag)throws Exception{
   String tag=gamertag.trim();
   if(tag.isEmpty()||tag.length()>64)throw new Exception("Enter a gamertag.");
+  String query="settings=Gamertag,GameDisplayPicRaw,Xbox360Gamerpic,PublicGamerpic";
   JSONObject root;
-  try{root=Net.xbox("https://profile.xboxlive.com/users/gt("+Net.enc(tag)+")/profile/settings?settings=Gamertag,GameDisplayPicRaw,Xbox360Gamerpic,PublicGamerpic",auth(account),"2","GET",null);}
+  try{root=Net.xbox("https://profile.xboxlive.com/users/gt("+Net.enc(tag)+")/profile/settings?"+query,auth(account),"2","GET",null);}
   catch(Net.HttpFailure e){
-   if(e.status==404)throw new Exception("Gamertag not found.");
    if(e.status==403)throw new Exception("That profile is private.");
-   throw e;}
+   try{root=Net.xbox("https://profile.xboxlive.com/users/xuid("+avatarXuid(account,tag)+")/profile/settings?"+query,auth(account),"2","GET",null);}
+   catch(Net.HttpFailure f){
+    if(f.status==403)throw new Exception("That profile is private.");
+    throw new Exception("Gamertag not found.");}}
   JSONArray users=root.optJSONArray("profileUsers");
   if(users==null||users.length()==0)throw new Exception("Gamertag not found.");
   Map<String,String> settings=new HashMap<>();
@@ -353,4 +356,67 @@ final class Tools {
     new JSONObject().put("id","PublicGamerpic").put("value","")))));
   return new JSONObject().put("message","Gamerpic set. It can take a little while to show everywhere.");
  }
+
+ static String avatarXuid(JSONObject account,String gamertag)throws Exception{
+  String tag=gamertag.trim();
+  if(tag.isEmpty()||tag.length()>64)throw new Exception("Enter a gamertag.");
+  JSONObject manifest=Net.xbox("https://avatar.xboxlive.com/users/gt("+Net.enc(tag)+")/avatar/manifest",auth(account),"2","GET",null)
+   .optJSONObject("manifest");
+  String xuid=manifest==null?"":manifest.optString("xuid");
+  if(!xuid.matches("[0-9]+"))throw new Exception("Gamertag not found.");
+  return xuid;}
+ static String resolveGamertag(JSONObject account,String gamertag)throws Exception{
+  String tag=gamertag.trim();
+  if(tag.isEmpty()||tag.length()>64)throw new Exception("Enter a gamertag.");
+  try{
+   JSONArray found=profiles(Net.xbox("https://profile.xboxlive.com/users/gt("+Net.enc(tag)+")/profile/settings?settings=Gamertag",auth(account),"2","GET",null));
+   if(found.length()>0)return found.getJSONObject(0).getString("xuid");}
+  catch(Exception ignored){}
+  return avatarXuid(account,tag);}
+ static String firstText(JSONObject entry,String... keys){
+  for(String key:keys){String value=entry.optString(key);if(!value.isEmpty())return value;}
+  return "";}
+ static long firstNumber(JSONObject entry,String... keys){
+  for(String key:keys){
+   Object value=entry.opt(key);
+   if(value instanceof Number)return ((Number)value).longValue();
+   if(value instanceof String){try{return Long.parseLong((String)value);}catch(Exception ignored){}}}
+  return -1;}
+ static JSONObject followCard(JSONObject root,String xuid,String gamertag,boolean isFollowing)throws Exception{
+  JSONArray people=root.optJSONArray("people");
+  JSONObject entry=people!=null&&people.length()>0?people.getJSONObject(0):root;
+  String tag=firstText(entry,"gamertag","modernGamertag","uniqueModernGamertag","displayName");
+  String presence=firstText(entry,"presenceText","presenceState");
+  if(presence.isEmpty()){
+   JSONObject detail=entry.optJSONObject("presenceDetail");
+   if(detail!=null)presence=firstText(detail,"presenceText","state","status");}
+  JSONObject card=new JSONObject().put("xuid",xuid)
+   .put("gamertag",tag.isEmpty()?gamertag:tag)
+   .put("gamerpic",firstText(entry,"displayPicRaw","gamerpic","displayPicUrlRaw"))
+   .put("presence",presence).put("isFollowing",isFollowing);
+  long score=firstNumber(entry,"gamerScore","gamerscore","Gamerscore");
+  if(score>=0)card.put("gamerscore",score);
+  long followers=firstNumber(entry,"followerCount","followersCount","followers");
+  if(followers>=0)card.put("followers",followers);
+  long following=firstNumber(entry,"followingCount","followedCount","following");
+  if(following>=0)card.put("following",following);
+  long friends=firstNumber(entry,"friendCount","friendsCount","friends");
+  if(friends>=0)card.put("friends",friends);
+  return card;}
+ static String followUrl(String me,String target){
+  return "https://social.xboxlive.com/users/xuid("+me+")/people/xuid("+target+")?app_name=xbox_on_windows&app_ctx=user_profile";}
+ static JSONObject followSearch(JSONObject account,String gamertag)throws Exception{
+  String tag=gamertag.trim();
+  String xuid=resolveGamertag(account,tag);
+  if(xuid.equals(account.optString("xuid")))throw new Exception("That is your account.");
+  JSONObject root=Net.xbox("https://peoplehub.xboxlive.com/users/me/people/xuids("+xuid+")/decoration/detail,preferredColor,presenceDetail",auth(account),"5","GET",null);
+  boolean following=true;
+  try{Net.xbox(followUrl(account.getString("xuid"),xuid),auth(account),"2","GET",null);}
+  catch(Net.HttpFailure e){if(e.status==404)following=false;else throw e;}
+  return followCard(root,xuid,tag,following);}
+ static JSONObject followSet(JSONObject account,String xuid,boolean follow)throws Exception{
+  String target=Core.numeric(xuid.trim());
+  if(target.equals(account.optString("xuid")))throw new Exception("That is your account.");
+  Net.xbox(followUrl(account.getString("xuid"),target),auth(account),"2",follow?"PUT":"DELETE",null);
+  return new JSONObject().put("xuid",target).put("isFollowing",follow);}
 }

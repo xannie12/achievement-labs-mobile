@@ -109,17 +109,41 @@ public struct XboxService {
     }
     /// Another profile's current picture for copying. Not found and
     /// private profiles read as short errors.
+    /// Gamertag to XUID through the avatar manifest, for tags the
+    /// profile settings gt() read cannot resolve.
+    public func avatarXuid(gamertag: String, account: Account) async throws -> String {
+        let tag = gamertag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tag.isEmpty, tag.count <= 64 else { throw LabsError.message("Enter a gamertag.") }
+        let encoded = tag.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        let data = try await request("https://avatar.xboxlive.com/users/gt(\(encoded))/avatar/manifest", authorization: account.authorization)
+        let manifest = try JSON.object(data)["manifest"] as? [String: Any]
+        let xuid = JSON.string(manifest?["xuid"])
+        guard JSON.numeric(xuid) else { throw LabsError.message("Gamertag not found.") }
+        return xuid
+    }
     public func copiedGamerpic(gamertag: String, account: Account) async throws -> CopiedGamerpic {
         let tag = gamertag.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !tag.isEmpty, tag.count <= 64 else { throw LabsError.message("Enter a gamertag.") }
         let encoded = tag.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        let settingsQuery = "settings=Gamertag,GameDisplayPicRaw,Xbox360Gamerpic,PublicGamerpic"
         let data: Data
         do {
-            data = try await request("https://profile.xboxlive.com/users/gt(\(encoded))/profile/settings?settings=Gamertag,GameDisplayPicRaw,Xbox360Gamerpic,PublicGamerpic", authorization: account.authorization)
-        } catch let error as XboxHTTPFailure where error.status == 404 {
-            throw LabsError.message("Gamertag not found.")
+            data = try await request("https://profile.xboxlive.com/users/gt(\(encoded))/profile/settings?\(settingsQuery)", authorization: account.authorization)
         } catch let error as XboxHTTPFailure where error.status == 403 {
             throw LabsError.message("That profile is private.")
+        } catch {
+            // gt() read failed; resolve through the avatar manifest and
+            // read the same settings by XUID before giving up.
+            guard let xuid = try? await avatarXuid(gamertag: tag, account: account) else {
+                throw LabsError.message("Gamertag not found.")
+            }
+            do {
+                data = try await request("https://profile.xboxlive.com/users/xuid(\(xuid))/profile/settings?\(settingsQuery)", authorization: account.authorization)
+            } catch let error as XboxHTTPFailure where error.status == 403 {
+                throw LabsError.message("That profile is private.")
+            } catch {
+                throw LabsError.message("Gamertag not found.")
+            }
         }
         guard let profile = (try JSON.object(data)["profileUsers"] as? [[String: Any]])?.first else { throw LabsError.message("Gamertag not found.") }
         var settings: [String: String] = [:]
