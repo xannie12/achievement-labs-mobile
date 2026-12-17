@@ -6,12 +6,13 @@ import FoundationNetworking
 public struct XboxService {
     private let session: URLSession
     public init(session: URLSession = XboxSessions.shared) { self.session = session }
-    private func request(_ url: String, authorization: String, version: String = "2", method: String = "GET", body: Any? = nil) async throws -> Data {
+    private func request(_ url: String, authorization: String, version: String = "2", method: String = "GET", body: Any? = nil, headers: [String:String] = [:]) async throws -> Data {
         guard let endpoint = URL(string: url), endpoint.scheme == "https", endpoint.host?.hasSuffix(".xboxlive.com") == true else { throw LabsError.message("Invalid Xbox endpoint.") }
         var r = URLRequest(url: endpoint); r.timeoutInterval = 45; r.httpMethod = method
         r.setValue(authorization, forHTTPHeaderField: "Authorization"); r.setValue(version, forHTTPHeaderField: "x-xbl-contract-version")
         r.setValue("application/json", forHTTPHeaderField: "Accept"); r.setValue("en-US", forHTTPHeaderField: "Accept-Language")
         if let body { r.httpBody = try JSON.data(body); r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        headers.forEach { r.setValue($1, forHTTPHeaderField: $0) }
         let (data, response) = try await transfer(r)
         try Self.check(response, data:data, endpoint: endpoint.host ?? "Xbox"); guard data.count <= 128 * 1024 * 1024 else { throw LabsError.message("The response is too large.") }; return data
     }
@@ -240,7 +241,7 @@ public struct XboxService {
     }
     public func titleUnlock(_ achievement: Achievement, game: Game, account: Account) async throws {
         guard !game.legacy, !achievement.eventBased, JSON.numeric(game.id), JSON.numeric(achievement.id), UUID(uuidString: achievement.serviceConfigID) != nil else { throw LabsError.message("This achievement cannot use title-based unlocks.") }
-        _ = try await request("https://achievements.xboxlive.com/users/xuid(\(account.xuid))/achievements/\(achievement.serviceConfigID)/update", authorization: account.authorization, method: "POST", body: ["action":"progressUpdate", "serviceConfigId":achievement.serviceConfigID, "titleId":game.id, "userId":account.xuid, "achievements":[["id":achievement.id,"percentComplete":"100"]]])
+        _ = try await request("https://achievements.xboxlive.com/users/xuid(\(account.xuid))/achievements/\(achievement.serviceConfigID)/update", authorization: account.authorization, method: "POST", body: ["action":"progressUpdate", "serviceConfigId":achievement.serviceConfigID, "titleId":game.id, "userId":account.xuid, "achievements":[["id":achievement.id,"percentComplete":"100"]]], headers: ["User-Agent":"XboxServicesAPI/2021.10.20211005.0 c"])
     }
     public func presence(_ title: String?, account: Account) async throws {
         if let title { guard JSON.numeric(title) else { throw LabsError.message("Enter a numeric Title ID.") } }
@@ -344,9 +345,10 @@ public struct XboxHTTPFailure: LocalizedError {
     public let serverCode: String?
     public let xboxErrorCode: String?
     public let correlation: String?
+    public let responseBody: String?
     public var errorDescription: String? { message }
     public var diagnostic: String {
-        "HTTP \(status) · \(endpoint)" + (serverCode.map { "\nServer code: " + $0 } ?? "\nNo structured server error code supplied.") + (xboxErrorCode.map { "\nXbox error header: " + $0 } ?? "") + (correlation.map { "\nCorrelation: " + $0 } ?? "")
+        "HTTP \(status) · \(endpoint)" + (serverCode.map { "\nServer code: " + $0 } ?? "\nNo structured server error code supplied.") + (xboxErrorCode.map { "\nXbox error header: " + $0 } ?? "") + (correlation.map { "\nCorrelation: " + $0 } ?? "") + (responseBody.map { "\nResponse: " + $0 } ?? "")
     }
     init(status: Int, endpoint: String, message: String, response: HTTPURLResponse, data: Data) {
         self.status = status; self.endpoint = endpoint; self.message = message
@@ -359,6 +361,14 @@ public struct XboxHTTPFailure: LocalizedError {
         if let value=response.value(forHTTPHeaderField:"x-err"),value.utf8.count<=20,value.range(of:#"^(?:[0-9]{1,20}|0[xX][0-9A-Fa-f]{1,8})$"#,options:.regularExpression) != nil { xboxErrorCode=value } else { xboxErrorCode=nil }
         let header = response.value(forHTTPHeaderField:"x-ms-request-id") ?? response.value(forHTTPHeaderField:"ms-cv")
         if let header, header.count <= 128, header.range(of:#"^[A-Za-z0-9+/.=_-]+$"#,options:.regularExpression) != nil { correlation = header } else { correlation = nil }
+        // Short server body for Diagnostics only; never shown in alerts.
+        // Token-shaped runs are redacted before it can be copied anywhere.
+        if !data.isEmpty, data.count <= 65536, let text = String(data: data, encoding: .utf8) {
+            var clean = text.replacingOccurrences(of: #"(?i)(xbl3\.0|bearer)\s+\S+"#, with: "$1 -", options: .regularExpression)
+            clean = clean.replacingOccurrences(of: #"[A-Za-z0-9_+/=-]{80,}"#, with: "-", options: .regularExpression)
+            clean = clean.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            responseBody = clean.isEmpty ? nil : String(clean.prefix(500))
+        } else { responseBody = nil }
     }
 }
 

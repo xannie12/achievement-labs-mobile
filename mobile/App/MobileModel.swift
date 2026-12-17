@@ -121,6 +121,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     @Published var statsStatus = ""
     @Published var statsDiagnostics = ""
     @Published var playtimeDiagnostics = ""
+    @Published var titleUnlockDiagnostics = ""
     /// Locally persisted stat submissions (pending values + last write
     /// outcome for Diagnostics), keyed by account, title and stat.
     private var statSubmissions = StatSubmissionStore()
@@ -516,7 +517,15 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             guard let catalogue else { throw LabsError.message("Catalogue unavailable.") }
             let bodies = try catalogue.payloads(title: game.id, achievement: row.id, xuid: active.xuid)
             for body in bodies { try Task.checkCancellation(); guard foreground || (allowBackground && queueBackgroundAllowed) else { throw CancellationError() }; try await api.sendEvent(body, account: active,route:.windows) }
-        } else { try await api.titleUnlock(row, game: game, account: account) }
+        } else {
+            do { try await api.titleUnlock(row, game: game, account: account) }
+            catch {
+                if let failure = error as? XboxHTTPFailure {
+                    titleUnlockDiagnostics = "Title unlock failed for \(game.name) (Title \(game.id), achievement \(row.id)). " + failure.diagnostic.replacingOccurrences(of: "\n", with: " · ")
+                } else { titleUnlockDiagnostics = "Title unlock failed for \(game.name) (Title \(game.id), achievement \(row.id)). " + error.localizedDescription }
+                throw error
+            }
+        }
     }
     func unlock(_ row: Achievement, game: Game) async { await unlockTogether([row],game:game) }
     func unlockTogether(_ selected: [Achievement], game: Game) async {
@@ -1042,6 +1051,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         lines.append("")
         lines.append("Catalog: \(eventSyncStatus)")
         if !playtimeDiagnostics.isEmpty { lines.append("Playtime: " + playtimeDiagnostics) }
+        if !titleUnlockDiagnostics.isEmpty { lines.append("Title unlock: " + titleUnlockDiagnostics) }
         if !sessionStatus.isEmpty { lines.append("Session: \(sessionStatus)") }
         if !eventTokenProbeStatus.isEmpty { lines.append("Event token status: \(eventTokenProbeStatus)") }
         lines.append("")
