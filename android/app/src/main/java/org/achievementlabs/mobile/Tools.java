@@ -264,6 +264,85 @@ final class Tools {
   String padded="00000000".substring(p.length())+p;
   return t+padded+padded;
  }
+ static String[] parseTileKey(String key){
+  if(key==null)return null;
+  String text=key.replace("\0","").trim();
+  if(text.length()<=16)return null;
+  String tail=text.substring(text.length()-16);
+  String first=tail.substring(0,8),second=tail.substring(8);
+  if(!first.equals(second)||!first.matches("[0-9a-fA-F]{8}"))return null;
+  String title=text.substring(0,text.length()-16);
+  if(title.isEmpty())return null;
+  String pic=first.replaceFirst("^0+","");
+  return new String[]{title,pic.isEmpty()?"0":pic};
+ }
+ static String picUrl(String value){
+  if(value==null)return "";
+  String text=value.trim();
+  if(text.startsWith("//"))text="https:"+text;
+  try{java.net.URL url=new java.net.URL(text);
+   if(!url.getProtocol().equals("https")&&!url.getProtocol().equals("http"))return "";
+   if(url.getHost()==null||url.getHost().isEmpty()||url.getUserInfo()!=null)return "";
+   return new java.net.URL("https",url.getHost(),url.getPort(),url.getFile()).toString();
+  }catch(Exception e){return "";}
+ }
+ static JSONObject copiedDecision(String gamertag,Map<String,String> settings)throws Exception{
+  String tag=settings.getOrDefault("Gamertag","").trim();
+  if(tag.isEmpty())tag=gamertag;
+  String[] tile=parseTileKey(settings.getOrDefault("Xbox360Gamerpic",""));
+  if(tile!=null)return new JSONObject().put("gamertag",tag).put("kind","tile")
+   .put("tileKey",tileKey(tile[0],tile[1]))
+   .put("image","https://assets.xboxgamer.pics/titles/"+tile[0]+"/"+tile[1]+".png");
+  for(String key:new String[]{"PublicGamerpic","GameDisplayPicRaw"}){
+   String url=picUrl(settings.getOrDefault(key,""));
+   if(!url.isEmpty())return new JSONObject().put("gamertag",tag).put("kind","public")
+    .put("url",url).put("image",url);
+  }
+  throw new Exception("No gamerpic found for that gamertag.");
+ }
+ static JSONObject copiedGamerpic(JSONObject account,String gamertag)throws Exception{
+  String tag=gamertag.trim();
+  if(tag.isEmpty()||tag.length()>64)throw new Exception("Enter a gamertag.");
+  JSONObject root;
+  try{root=Net.xbox("https://profile.xboxlive.com/users/gt("+Net.enc(tag)+")/profile/settings?settings=Gamertag,GameDisplayPicRaw,Xbox360Gamerpic,PublicGamerpic",auth(account),"2","GET",null);}
+  catch(Net.HttpFailure e){
+   if(e.status==404)throw new Exception("Gamertag not found.");
+   if(e.status==403)throw new Exception("That profile is private.");
+   throw e;}
+  JSONArray users=root.optJSONArray("profileUsers");
+  if(users==null||users.length()==0)throw new Exception("Gamertag not found.");
+  Map<String,String> settings=new HashMap<>();
+  JSONArray rows=users.getJSONObject(0).optJSONArray("settings");
+  if(rows!=null)for(int i=0;i<rows.length();i++){
+   JSONObject row=rows.getJSONObject(i);
+   settings.put(row.optString("id"),row.isNull("value")?"":row.optString("value"));}
+  return copiedDecision(tag,settings);
+ }
+ static JSONObject gamerpicLookup(JSONObject account,String gamertag)throws Exception{
+  JSONObject found=copiedGamerpic(account,gamertag);
+  return new JSONObject().put("gamertag",found.getString("gamertag"))
+   .put("image",found.getString("image")).put("kind",found.getString("kind"));
+ }
+ static JSONObject copyGamerpic(JSONObject account,String gamertag)throws Exception{
+  JSONObject found=copiedGamerpic(account,gamertag);
+  String batch="https://profile.xboxlive.com/users/me/profile/settings/batch";
+  if(found.getString("kind").equals("tile")){
+   Net.xbox(batch,auth(account),"2","POST",
+    new JSONObject().put("settings",new JSONArray().put(new JSONObject().put("userSetting",
+     new JSONObject().put("id","Xbox360Gamerpic").put("value",found.getString("tileKey")+"\0")))));
+   Net.xbox(batch,auth(account),"2","POST",
+    new JSONObject().put("settings",new JSONArray().put(new JSONObject().put("userSetting",
+     new JSONObject().put("id","PublicGamerpic").put("value","")))));
+  }else{
+   Net.xbox(batch,auth(account),"2","POST",
+    new JSONObject().put("settings",new JSONArray().put(new JSONObject().put("userSetting",
+     new JSONObject().put("id","PublicGamerpic").put("value",found.getString("url"))))));
+   Net.xbox(batch,auth(account),"2","POST",
+    new JSONObject().put("settings",new JSONArray().put(new JSONObject().put("userSetting",
+     new JSONObject().put("id","Xbox360Gamerpic").put("value","")))));
+  }
+  return new JSONObject().put("message","Gamerpic set. It can take a little while to show everywhere.");
+ }
  static JSONObject setGamerpic(JSONObject account,String title,String pic)throws Exception{
   String key=tileKey(title,pic);
   Net.xbox("https://profile.xboxlive.com/users/me/profile/settings/batch",auth(account),"2","POST",

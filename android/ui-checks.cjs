@@ -142,3 +142,13 @@ assert.match(run(`eventTokenExpiry({hasEventToken:true},0)`),/Expiry unknown/);
 assert.match(run(`eventTokenExpiry({hasEventToken:true,eventTokenExpiresAt:'2030-01-01T01:00:00Z'},Date.parse('2030-01-01T00:00:00Z'))`),/1h 0m/);
 assert.match(run(`eventTokenExpiry({hasEventToken:true,eventTokenExpiresAt:'2030-01-01T00:00:00Z'},Date.parse('2030-01-01T01:00:00Z'))`),/expiry passed/);
 console.log('Event-token display distinguishes unknown, issuer expiry and expired metadata.');
+
+run(`gamerpicTitles=null;copyGamertag='';copyResult=null;`);
+assert.match(run(`gamerpicSettings()`),/Copy a gamerpic/);
+assert.match(run(`gamerpicSettings()`),/id="copyGamertag"/);
+assert.doesNotMatch(run(`gamerpicSettings()`),/Use this gamerpic/);
+run(`copyResult={gamertag:'Real Tag',image:'https://assets.xboxgamer.pics/titles/584108cf/1234.png',kind:'tile'};`);
+assert.match(run(`gamerpicSettings()`),/Real Tag/);
+assert.match(run(`gamerpicSettings()`),/Use this gamerpic/);
+run(`copyResult=null;`);
+console.log('Gamerpic tab shows copy search and result with Use this gamerpic.');

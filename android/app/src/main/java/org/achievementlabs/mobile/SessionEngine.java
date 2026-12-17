@@ -280,6 +280,8 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
     return new JSONObject().put("report",r.toString());}
    case "gamerpicCatalog":return new JSONObject().put("titles",new JSONArray(catalogue.asset("gamerpic-catalog.json")));
    case "setGamerpic":return Tools.setGamerpic(auth(),p.getString("title"),p.getString("pic"));
+   case "gamerpicLookup":return Tools.gamerpicLookup(auth(),p.getString("gamertag"));
+   case "copyGamerpic":return Tools.copyGamerpic(auth(),p.getString("gamertag"));
    case "identityLookup":return Tools.identityLookup(auth(),p.getString("query"));
    case "storeConvert":return Tools.storeConvert(p.getString("query"),p.optBoolean("byProduct",true));
    case "socialCount":return Tools.socialCount(auth(),p.getString("list"));

@@ -77,6 +77,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     /// serving the cached image.
     @Published var profileArtVersion = 0
     @Published var gamerpicCatalog: [GamerpicTitle] = []
+    @Published var copiedGamerpic: CopiedGamerpic?
     @Published var spoofDiagnostics = ""
     @AppStorage("launchPage") var launchPage = 4
     @AppStorage("rememberSignIn") var rememberSignIn = true
@@ -200,7 +201,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         if EventTokenLifetime.expiry(next) == nil { next.eventTokenExpiresAt=nil;next.eventTokenExpiryHash=nil }
         if rememberSignIn { try SecureStore.save(JSONEncoder().encode(next),allowBackground:continueQueueInBackground || continueSpoofInBackground) }
         else { next.refreshToken = nil; try SecureStore.remove() }
-        if account?.xuid != next.xuid { eventTokenProbeStatus = ""; gamerpicStatus = ""; lastEventTokenAttempt = .distantPast }
+        if account?.xuid != next.xuid { eventTokenProbeStatus = ""; gamerpicStatus = ""; copiedGamerpic = nil; lastEventTokenAttempt = .distantPast }
         account = next
     }
     private func authorizedAccount(force: Bool = false) async throws -> Account {
@@ -392,6 +393,27 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             updated.gamerpic = fresh.gamerpic; updated.gamerscore = fresh.gamerscore; try? saveAccount(updated)
         }
         profileArtVersion += 1
+    }
+    func searchCopiedGamerpic(_ gamertag: String) async {
+        guard let current = account, !busy, !running, !presenceRunning else { return }
+        busy = true; defer { busy = false }
+        do { copiedGamerpic = try await api.copiedGamerpic(gamertag: gamertag, account: current); gamerpicStatus = "" }
+        catch { copiedGamerpic = nil; gamerpicStatus = error.localizedDescription }
+    }
+    func useCopiedGamerpic() async {
+        guard let current = account, let copied = copiedGamerpic, !busy, !running, !presenceRunning else { return }
+        busy = true; defer { busy = false }
+        do {
+            switch copied.source {
+            case .tile(let key): try await api.setXbox360Gamerpic(current, tileKey: key)
+            case .publicPic(let url): try await api.setPublicGamerpic(current, url: url)
+            }
+            gamerpicStatus = "Gamerpic set. It may take a while to appear."
+            if let fresh = try? await api.connect(current.authorization), fresh.xuid == current.xuid, var updated = account, updated.xuid == current.xuid {
+                updated.gamerpic = fresh.gamerpic; updated.gamerscore = fresh.gamerscore; try? saveAccount(updated)
+            }
+            profileArtVersion += 1
+        } catch { gamerpicStatus = error.localizedDescription }
     }
     /// Loads the bundled Xbox 360 gamerpic catalog once, the first time the
     /// gallery is opened. A missing or unreadable file leaves the gallery

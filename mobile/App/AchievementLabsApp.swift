@@ -471,11 +471,22 @@ struct DiagnosticsSettings: View {
 struct GamerpicTabView: View {
     @EnvironmentObject var m: MobileModel
     @State private var gamerpicURL = ""
+    @State private var copyGamertag = ""
     var body: some View {
         NavigationStack {
             Form {
                 Section("Current picture") {
                     HStack(spacing: 12) { GameArt(url: m.account?.gamerpic ?? "", size: 64, reloadKey: m.profileArtVersion).clipShape(Circle()); VStack(alignment: .leading, spacing: 2) { Text(m.account?.gamertag ?? "Not signed in").font(.headline) } }
+                }
+                Section("Copy a gamerpic") {
+                    TextField("Gamertag",text: $copyGamertag).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .onSubmit { Task { await m.searchCopiedGamerpic(copyGamertag) } }
+                    Button("Search") { Task { await m.searchCopiedGamerpic(copyGamertag) } }.disabled(m.account == nil || copyGamertag.trimmingCharacters(in: .whitespaces).isEmpty || m.busy || m.running || m.presenceRunning)
+                    if let copied = m.copiedGamerpic {
+                        HStack(spacing: 12) { GameArt(url: copied.imageURL, size: 64).clipShape(Circle()); Text(copied.gamertag).font(.headline) }
+                        Button("Use this gamerpic") { Task { await m.useCopiedGamerpic() } }.disabled(m.busy || m.running || m.presenceRunning)
+                    }
+                    if !m.gamerpicStatus.isEmpty { Text(m.gamerpicStatus).font(.caption).foregroundStyle(.secondary) }
                 }
                 Section("Xbox 360 gamerpic") {
                     NavigationLink("Browse 360 gamerpics") { GamerpicGalleryView() }
@@ -484,7 +495,6 @@ struct GamerpicTabView: View {
                         HStack(spacing: 12) { GameArt(url: preview.absoluteString, size: 64).clipShape(RoundedRectangle(cornerRadius: 8)) }
                     }
                     Button("Set as my gamerpic") { Task { await m.setXbox360Gamerpic(gamerpicURL) } }.disabled(m.account == nil || gamerpicURL.isEmpty || m.busy || m.running || m.presenceRunning)
-                    if !m.gamerpicStatus.isEmpty { Text(m.gamerpicStatus).font(.caption).foregroundStyle(.secondary) }
                 }
             }.listSectionSpacing(4).navigationTitle("Gamerpic").navigationBarTitleDisplayMode(.inline).labsPage()
         }

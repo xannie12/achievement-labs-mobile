@@ -107,6 +107,33 @@ public struct XboxService {
         _ = try await request("https://profile.xboxlive.com/users/me/profile/settings/batch", authorization: account.authorization, method: "POST", body: ["settings": [["userSetting": ["id": "Xbox360Gamerpic", "value": tileKey + "\0"]]]])
         _ = try await request("https://profile.xboxlive.com/users/me/profile/settings/batch", authorization: account.authorization, method: "POST", body: ["settings": [["userSetting": ["id": "PublicGamerpic", "value": ""]]]])
     }
+    /// Another profile's current picture for copying. Not found and
+    /// private profiles read as short errors.
+    public func copiedGamerpic(gamertag: String, account: Account) async throws -> CopiedGamerpic {
+        let tag = gamertag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tag.isEmpty, tag.count <= 64 else { throw LabsError.message("Enter a gamertag.") }
+        let encoded = tag.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        let data: Data
+        do {
+            data = try await request("https://profile.xboxlive.com/users/gt(\(encoded))/profile/settings?settings=Gamertag,GameDisplayPicRaw,Xbox360Gamerpic,PublicGamerpic", authorization: account.authorization)
+        } catch let error as XboxHTTPFailure where error.status == 404 {
+            throw LabsError.message("Gamertag not found.")
+        } catch let error as XboxHTTPFailure where error.status == 403 {
+            throw LabsError.message("That profile is private.")
+        }
+        guard let profile = (try JSON.object(data)["profileUsers"] as? [[String: Any]])?.first else { throw LabsError.message("Gamertag not found.") }
+        var settings: [String: String] = [:]
+        for row in profile["settings"] as? [[String: Any]] ?? [] {
+            settings[JSON.string(row["id"])] = JSON.string(row["value"])
+        }
+        return try CopiedGamerpic.decide(gamertag: tag, settings: settings)
+    }
+    /// Sets the modern public picture and clears any 360 tile so the
+    /// copied picture is what the profile shows.
+    public func setPublicGamerpic(_ account: Account, url: String) async throws {
+        _ = try await request("https://profile.xboxlive.com/users/me/profile/settings/batch", authorization: account.authorization, method: "POST", body: ["settings": [["userSetting": ["id": "PublicGamerpic", "value": url]]]])
+        _ = try await request("https://profile.xboxlive.com/users/me/profile/settings/batch", authorization: account.authorization, method: "POST", body: ["settings": [["userSetting": ["id": "Xbox360Gamerpic", "value": ""]]]])
+    }
     public func games(_ account: Account) async throws -> [Game] {
         guard JSON.numeric(account.xuid) else { throw LabsError.message("Invalid account.") }
         let data = try await request("https://titlehub.xboxlive.com/users/xuid(\(account.xuid))/titles/titleHistory/decoration/TitleHistory,Achievement,detail,scid?maxItems=10000", authorization: account.authorization)
