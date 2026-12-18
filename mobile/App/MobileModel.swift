@@ -791,8 +791,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         queue[index].status=result.achieved ? "Confirmed unlocked" : "Unconfirmed — "+result.progress
         guard saveQueue() else { throw LabsError.message("Could not save Xbox verification.") }
         updateSessionCard()
-        if !result.achieved { backgroundHadFailure=true;status="Queue paused: "+item.achievement.name+". "+result.progress+". Resume checks progress without resending." }
-        return result.achieved
+        if !result.achieved { status="Accepted, Xbox confirmation pending: "+item.achievement.name }
+        return true
     }
     func checkQueueProgress() async { guard account != nil else { return }; status = "Checking queue progress..."; for game in Dictionary(grouping: queue, by: { $0.game.id }).values.compactMap({ $0.first?.game }) { if let loaded = try? await readWithAccount({ try await api.achievements(game,account:$0) }) { for row in loaded where row.unlocked { if let i = queue.firstIndex(where: { $0.id == game.id + "/" + row.id }) { queue[i].status = "Confirmed unlocked" } } } }; _ = saveQueue(); status = "Queue progress checked." }
     func clearQueue() { guard !running else { return }; queue.removeAll(); _ = saveQueue(); status = "Queue cleared." }
