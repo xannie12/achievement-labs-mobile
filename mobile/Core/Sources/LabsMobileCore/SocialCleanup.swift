@@ -114,6 +114,9 @@ public struct SocialCleanup {
     /// follower-scale. If followers has no total field, the first-page
     /// count is returned rather than paging a huge list.
     public func count(of list: SocialList, account: Account) async throws -> Int {
+        if list == .followers {
+            if let root = try? JSON.object(try await service.toolRequest("https://peoplehub.xboxlive.com/users/me/people/xuids(\(account.xuid))/decoration/detail,preferredColor,presenceDetail", account: account, version: "5")), let n = Self.followProfile(from: root, xuid: account.xuid, gamertag: account.gamertag, isFollowing: false).followers { return n }
+        }
         let first = try await page(of: list, skip: 0, account: account)
         if list == .followers, let total = first.total { return total }
         var seen = Set(first.people.map(\.xuid))
