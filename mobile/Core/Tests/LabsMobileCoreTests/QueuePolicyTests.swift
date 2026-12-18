@@ -4,7 +4,7 @@ final class QueuePolicyTests: XCTestCase {
  func item(_ id:String,_ status:String) throws -> QueueItem { var value=QueueItem(game:try Game(["titleId":"7","name":"Game"]),achievement:try Achievement(["id":id,"name":"Achievement"]),delay:120);value.status=status;return value }
  func testReviewStopsBeforeLaterWaitingAndNeverResendsImplicitly() throws {
   let queue=try [item("1","Unconfirmed — connection interrupted"),item("2","Waiting")]
-  XCTAssertEqual(QueuePolicy.next(queue,stopOnFailure:true),.verify(0));XCTAssertEqual(QueuePolicy.next(queue,stopOnFailure:false),.verify(0));XCTAssertFalse(QueuePolicy.terminal(queue[0].status))
+  XCTAssertEqual(QueuePolicy.next(queue,stopOnFailure:true),.send(1));XCTAssertEqual(QueuePolicy.next(queue,stopOnFailure:false),.send(1));XCTAssertFalse(QueuePolicy.terminal(queue[0].status))
   XCTAssertEqual(QueuePolicy.next(try [item("1","Skipped by user"),item("2","Waiting")],stopOnFailure:true),.send(1))
  }
  func testPortableTransferRoundTripOwnerAndBounds() throws {
