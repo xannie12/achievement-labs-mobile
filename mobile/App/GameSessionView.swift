@@ -62,7 +62,7 @@ struct QueueView: View {
                             queueTile
                         }
                         VStack(alignment:.leading,spacing:10) {
-                            HStack { Text("Queue").font(.headline);Spacer(); if !m.queue.isEmpty { Button("Remove all",role:.destructive) { m.clearQueue() }.font(.caption).disabled(m.running) };Text(searchingQueue ? "\(visibleQueue.count) of \(m.queue.count) achievements" : "\(m.queue.count) achievements").font(.caption).foregroundStyle(.secondary) }
+                            HStack { Text("Queue").font(.headline);Spacer(); if !m.queue.isEmpty { Button("Check all") { Task { await m.checkQueueProgress() } }.font(.caption); Button("Remove all",role:.destructive) { m.clearQueue() }.font(.caption).disabled(m.running) };Text(searchingQueue ? "\(visibleQueue.count) of \(m.queue.count) achievements" : "\(m.queue.count) achievements").font(.caption).foregroundStyle(.secondary) }
                             if m.queue.isEmpty { Text("Select achievements from Library, or load reference timing in Session Settings.").font(.subheadline).foregroundStyle(.secondary) }
                             else {
                                 HStack(spacing:6) {

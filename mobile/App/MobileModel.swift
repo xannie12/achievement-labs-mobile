@@ -650,6 +650,15 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         queue = queueBook.current
         status = "Saved game queue deleted."
     }
+    func checkQueueProgress() async {
+        guard let account else { return }
+        for game in Dictionary(grouping: queue, by: { $0.game.id }).values.compactMap({ $0.first?.game }) {
+            if let loaded = try? await readWithAccount({ try await api.achievements(game,account:$0) }) {
+                for row in loaded where row.unlocked { if let i = queue.firstIndex(where: { $0.id == game.id + "/" + row.id }) { queue[i].status = "Confirmed unlocked" } }
+            }
+        }
+        _ = saveQueue(); status = "Queue progress checked."
+    }
     func resetQueueItem(_ id: String) {
         guard !running, !busy, let i = queue.firstIndex(where:{ $0.id == id }) else { return }
         queue[i].status = QueuePolicy.pendingVerification(queue[i].status) ? "Unconfirmed — awaiting Xbox verification" : "Waiting"; queue[i].remainingDelay = nil; _ = saveQueue()
