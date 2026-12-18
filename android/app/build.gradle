@@ -2,12 +2,12 @@ plugins { id 'com.android.application' }
 android {
  namespace 'org.achievementlabs.mobile'
  compileSdk 35
- defaultConfig { applicationId 'org.gamerscorelabs.app'; minSdk 26; targetSdk 35; versionCode 23; versionName '0.9.0'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
+ defaultConfig { applicationId 'org.gamerscorelabs.app.beta'; minSdk 26; targetSdk 35; versionCode 23; versionName '0.9.0'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  buildFeatures { buildConfig true }
  testOptions { unitTests.all { testLogging { events "passed", "failed", "skipped"; exceptionFormat "full" } } }
  applicationVariants.all { variant ->
-  variant.outputs.all { outputFileName = "GamerscoreLabs-Android-${variant.versionName}.apk" }
+  variant.outputs.all { outputFileName = "GamerscoreLabs-Beta-Android-${variant.versionName}.apk" }
  }
  lint { abortOnError true; disable 'OldTargetApi','GradleDependency','ObsoleteSdkInt','SetJavaScriptEnabled','JavascriptInterface','Deprecated','UnusedResources','MissingTranslation' }
 }
