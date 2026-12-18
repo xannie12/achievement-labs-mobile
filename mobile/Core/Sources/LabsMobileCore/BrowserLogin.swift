@@ -147,10 +147,17 @@ public final class BrowserLogin {
         guard let deviceToken = device["Token"] as? String else { throw LabsError.message("Xbox did not return device authorization.") }
         let xbox = try await signed("https://sisu.xboxlive.com/authorize", ["AccessToken":"t="+access,"AppId":client,"DeviceToken":deviceToken,"Sandbox":"RETAIL","UseModernGamertag":true,"SiteName":"user.auth.xboxlive.com","RelyingParty":"http://xboxlive.com","ProofKey":proof,"TokenType":"JWT"], stage:"Xbox account authorization")
         var authorization = xbox["AuthorizationToken"] as? [String:Any]
+        let hasUser = (xbox["UserToken"] as? [String:Any])?["Token"] is String
+        let hasTitle = (xbox["TitleToken"] as? [String:Any])?["Token"] is String
+        var remint = "not attempted"
         if let userToken = (xbox["UserToken"] as? [String:Any])?["Token"] as? String, let titleToken = (xbox["TitleToken"] as? [String:Any])?["Token"] as? String {
             let properties: [String:Any] = ["SandboxId":"RETAIL","UserTokens":[userToken],"DeviceToken":deviceToken,"TitleToken":titleToken]
-            if let reminted = try? await signed("https://xsts.auth.xboxlive.com/xsts/authorize", ["RelyingParty":"http://xboxlive.com","TokenType":"JWT","Properties":properties], stage:"Xbox title authorization"), reminted["Token"] is String { authorization = reminted }
+            do {
+                let reminted = try await signed("https://xsts.auth.xboxlive.com/xsts/authorize", ["RelyingParty":"http://xboxlive.com","TokenType":"JWT","Properties":properties], stage:"Xbox title authorization")
+                if reminted["Token"] is String { authorization = reminted; remint = "succeeded" } else { remint = "no token" }
+            } catch { remint = "failed: \(error.localizedDescription)" }
         }
+        UserDefaults.standard.set("SISU tokens: user \(hasUser ? "yes" : "no") · title \(hasTitle ? "yes" : "no") · device yes · XSTS re-mint \(remint)", forKey: "gslAuthDiagnostic")
         guard let authorization, let token = authorization["Token"] as? String, let claims = authorization["DisplayClaims"] as? [String:Any] else { throw LabsError.message("Xbox returned incomplete authorization.") }
         let xui = (claims["xui"] as? [[String:Any]])?.first ?? claims["xui"] as? [String:Any]
         guard let hash = xui?["uhs"] as? String, !hash.isEmpty else { throw LabsError.message("Xbox returned no account identity.") }
