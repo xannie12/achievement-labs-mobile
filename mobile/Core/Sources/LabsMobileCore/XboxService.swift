@@ -241,7 +241,7 @@ public struct XboxService {
     }
     public func titleUnlock(_ achievement: Achievement, game: Game, account: Account) async throws {
         guard !game.legacy, !achievement.eventBased, JSON.numeric(game.id), JSON.numeric(achievement.id), UUID(uuidString: achievement.serviceConfigID) != nil else { throw LabsError.message("This achievement cannot use title-based unlocks.") }
-        _ = try await request("https://achievements.xboxlive.com/users/xuid(\(account.xuid))/achievements/\(achievement.serviceConfigID)/update", authorization: account.authorization, method: "POST", body: ["serviceConfigId":achievement.serviceConfigID, "titleId":game.id, "userId":account.xuid, "achievements":[["id":achievement.id,"percentComplete":"100"]]], headers: ["User-Agent":"XboxServicesAPI/2021.10.20211005.0 c","Signature":"RGFtbklHb3R0YU1ha2VUaGlzU3RyaW5nU3VwZXJMb25nSHVoLkRvbnRFdmVuS25vd1doYXRTaG91bGRCZUhlcmVEcmFmZlN0cmluZw=="])
+        _ = try await request("https://achievements.xboxlive.com/users/xuid(\(account.xuid))/achievements/\(achievement.serviceConfigID)/update", authorization: account.authorization, method: "POST", body: ["action":"progressUpdate", "serviceConfigId":achievement.serviceConfigID, "titleId":game.id, "userId":account.xuid, "achievements":[["id":achievement.id,"percentComplete":"100"]]], headers: ["User-Agent":"XboxServicesAPI/2021.10.20211005.0 c","Signature":"RGFtbklHb3R0YU1ha2VUaGlzU3RyaW5nU3VwZXJMb25nSHVoLkRvbnRFdmVuS25vd1doYXRTaG91bGRCZUhlcmVEcmFmZlN0cmluZw=="])
     }
     public func presence(_ title: String?, account: Account) async throws {
         if let title { guard JSON.numeric(title) else { throw LabsError.message("Enter a numeric Title ID.") } }
