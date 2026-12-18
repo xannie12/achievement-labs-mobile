@@ -66,3 +66,35 @@ public enum GamerpicCatalog {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }
+
+/// Another profile's current picture, resolved to the write that copies it:
+/// a 360 tile when the profile has one, otherwise its public picture URL.
+public struct CopiedGamerpic: Equatable {
+    public enum Source: Equatable {
+        case tile(String)
+        case publicPic(String)
+    }
+    public var gamertag: String
+    public var imageURL: String
+    public var source: Source
+    public init(gamertag: String, imageURL: String, source: Source) {
+        self.gamertag = gamertag; self.imageURL = imageURL; self.source = source
+    }
+    /// Decision from raw profile settings. A parseable 360 tile wins, then
+    /// PublicGamerpic, then GameDisplayPicRaw. No usable picture throws.
+    public static func decide(gamertag: String, settings: [String: String]) throws -> CopiedGamerpic {
+        let name = settings["Gamertag"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tag = (name?.isEmpty == false) ? name! : gamertag
+        if let raw = settings["Xbox360Gamerpic"], let tile = Xbox360Gamerpic.parseTileKey(raw) {
+            return CopiedGamerpic(gamertag: tag,
+                imageURL: Xbox360Gamerpic.imageURL(titleID: tile.titleID, picID: tile.picID),
+                source: .tile(try Xbox360Gamerpic.tileKey(titleID: tile.titleID, picID: tile.picID)))
+        }
+        for key in ["PublicGamerpic", "GameDisplayPicRaw"] {
+            if let url = Artwork.resolve(settings[key]) {
+                return CopiedGamerpic(gamertag: tag, imageURL: url, source: .publicPic(url))
+            }
+        }
+        throw LabsError.message("No gamerpic found for that gamertag.")
+    }
+}

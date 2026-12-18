@@ -23,9 +23,13 @@ public struct IdentityLookup {
         let tag = gamertag.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !tag.isEmpty, tag.count <= 64 else { throw LabsError.message("Enter a gamertag.") }
         let encoded = tag.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-        let data = try await service.toolRequest("https://profile.xboxlive.com/users/gt(\(encoded))/profile/settings?settings=Gamertag", account: account)
-        guard let result = try parseProfiles(data).first else { throw LabsError.message("Gamertag not found.") }
-        return result
+        if let data = try? await service.toolRequest("https://profile.xboxlive.com/users/gt(\(encoded))/profile/settings?settings=Gamertag", account: account),
+           let result = try? parseProfiles(data).first {
+            return result
+        }
+        // gt() read failed; the avatar manifest still resolves some tags.
+        let xuid = try await service.avatarXuid(gamertag: tag, account: account)
+        return ProfileLookup(xuid: xuid, gamertag: tag)
     }
 
     public func lookup(xuid: String, account: Account) async throws -> ProfileLookup {

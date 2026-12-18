@@ -82,11 +82,35 @@ run(`state.queueRunning=false;state.queueFinishing=false;updateRuntime()`);asser
 console.log('Minute conversion preserves stored seconds; fractional/bounded inputs and running/next-item/paused countdown transitions passed.');
 
 run(`state.prefs={};page='queue';spoofTitle='7';queueTitle='7';`);
-assert.match(run(`gameSessionPage()`),/Spoofing/);
+assert.doesNotMatch(run(`gameSessionPage()`),/Reference gamertag/);
 assert.match(run(`gameSessionPage()`),/Auto unlock/);
 assert.match(run(`gameSessionPage()`),/data-delay="7\/1"/);
 assert.doesNotMatch(run(`gameSessionPage()`),/Reference gamertag/);
 assert.match(run(`sessionSettingsPage()`),/Reference gamertag/);
+assert.equal(run(`formatMinutes(0)`),'0m');
+assert.equal(run(`formatMinutes(45)`),'45m');
+assert.equal(run(`formatMinutes(60)`),'1h 0m');
+assert.equal(run(`formatMinutes(750)`),'12h 30m');
+assert.equal(run(`formatMinutes(null)`),'Not confirmed');
+run(`state.account={xuid:'1'};state.games=[{titleId:'7',name:'Game 7',devices:['XboxOne'],achievement:{currentAchievements:24,totalAchievements:80,currentGamerscore:420,totalGamerscore:1000}}];state.queue=[];state.spoofRunning=false;page='queue';spoofTitle='7';queueTitle='7';spoofGame=state.games[0];playtime={key:'1/7',minutes:750,loaded:true};`);
+assert.match(run(`gameSessionPage()`),/Time played/);
+assert.match(run(`gameSessionPage()`),/12h 30m/);
+assert.match(run(`gameSessionPage()`),/24 \/ 80/);
+assert.match(run(`gameSessionPage()`),/30%/);
+assert.match(run(`gameSessionPage()`),/420 \/ 1,000 G/);
+assert.doesNotMatch(run(`gameSessionPage()`),/Stats Editor|Write stat|statValue|statsWrite/);
+run(`statsView={title:'7',rows:[{displayName:'Death Count [Value]',current:'2'},{displayName:'Character Rank [Rank]',current:'120'},{displayName:'Coins',current:null}]};`);
+assert.match(run(`gameSessionPage()`),/<h2>Stats<\/h2>/);
+assert.match(run(`gameSessionPage()`),/Death Count/);
+assert.match(run(`gameSessionPage()`),/Character Rank/);
+assert.doesNotMatch(run(`gameSessionPage()`),/\[Value\]|\[Rank\]/);
+assert.match(run(`gameSessionPage()`),/Not confirmed/);
+assert.doesNotMatch(run(`gameSessionPage()`),/Stats Editor|Write stat|statValue|statsWrite/);
+run(`statsView=null;`);
+run(`playtime={key:'1/7',minutes:null,loaded:true};`);
+assert.match(run(`gameSessionPage()`),/Time played<\/small><b>Not confirmed<\/b>/);
+run(`playtime={key:'1/7',minutes:750,loaded:true};`);
+console.log('Game Session shows metrics and read-only Stats viewer; no Stats Editor UI.');
 assert.doesNotMatch(run(`sessionSettingsPage()`),/Glass transparency/);
 assert.match(run(`appearanceSettings()`),/Glass transparency/);
 assert.match(run(`appearanceSettings()`),/Keep game art across the app/);
@@ -109,12 +133,44 @@ console.log('Compact session controls, separate settings, poster/hero selection 
 
 for(const id of ['headerActions','nav','title'])nodes[id]={innerHTML:'',textContent:''};
 for(const target of ['home','library','find','game','queue','spoof','session-settings','settings']){
- run(`page=${JSON.stringify(target)};nav()`);assert.match(nodes.headerActions.innerHTML,/data-action="scan"/);
+ run(`page=${JSON.stringify(target)};nav()`);assert.doesNotMatch(nodes.headerActions.innerHTML,/Scan QR|data-action="scan"/);assert.match(nodes.nav.innerHTML,/<svg/);
  if(target==='queue'||target==='session-settings')assert.match(nodes.headerActions.innerHTML,/Session Settings|Done/);
 }
-console.log('Global QR scan is present alongside existing actions on every Android main and detail page.');
+console.log('No duplicate header Scan QR; tab bar uses SVG icons.');
 
 assert.match(run(`eventTokenExpiry({hasEventToken:true},0)`),/Expiry unknown/);
 assert.match(run(`eventTokenExpiry({hasEventToken:true,eventTokenExpiresAt:'2030-01-01T01:00:00Z'},Date.parse('2030-01-01T00:00:00Z'))`),/1h 0m/);
 assert.match(run(`eventTokenExpiry({hasEventToken:true,eventTokenExpiresAt:'2030-01-01T00:00:00Z'},Date.parse('2030-01-01T01:00:00Z'))`),/expiry passed/);
 console.log('Event-token display distinguishes unknown, issuer expiry and expired metadata.');
+
+run(`gamerpicTitles=null;copyGamertag='';copyResult=null;`);
+assert.match(run(`gamerpicSettings()`),/Copy a gamerpic/);
+assert.match(run(`gamerpicSettings()`),/id="copyGamertag"/);
+assert.doesNotMatch(run(`gamerpicSettings()`),/Use this gamerpic/);
+run(`copyResult={gamertag:'Real Tag',image:'https://assets.xboxgamer.pics/titles/584108cf/1234.png',kind:'tile'};`);
+assert.match(run(`gamerpicSettings()`),/Real Tag/);
+assert.match(run(`gamerpicSettings()`),/Use this gamerpic/);
+run(`copyResult=null;`);
+run(`gamerpicTitles=Array.from({length:250},(_,i)=>({name:'Game '+i,title:'5841'+String(i).padStart(4,'0'),pics:['28000','28001']}));gamerpicQuery='';gamerpicTitle=null;gamerpicLimit=100;`);
+let gallery=run(`gamerpicSettings()`);
+assert.match(gallery,/Showing 100 of 250 games/);
+assert.match(gallery,/assets\.xboxgamer\.pics\/titles\/58410000\/28000\.png/);
+assert.match(gallery,/Load more games/);
+run(`gamerpicLimit=300;`);
+assert.match(run(`gamerpicSettings()`),/Showing 250 of 250 games/);
+assert.doesNotMatch(run(`gamerpicSettings()`),/Load more games/);
+run(`gamerpicTitles=null;gamerpicLimit=100;`);
+console.log('Gamerpic tab shows copy search and result with Use this gamerpic.');
+
+run(`followTag='';followResult=null;`);
+assert.match(run(`toolsSettings()`),/Follow a gamertag/);
+assert.match(run(`toolsSettings()`),/id="followTag"/);
+run(`followResult={xuid:'111',gamertag:'Alpha',gamerscore:12345,gamerpic:'https://example.com/a.png',followers:400,following:12,friends:3,presence:'Online',isFollowing:false};`);
+assert.match(run(`toolsSettings()`),/Alpha/);
+assert.match(run(`toolsSettings()`),/12,345G/);
+assert.match(run(`toolsSettings()`),/400 followers/);
+assert.match(run(`toolsSettings()`),/>Follow</);
+run(`followResult.isFollowing=true;`);
+assert.match(run(`toolsSettings()`),/>Unfollow</);
+run(`followResult=null;`);
+console.log('Friends and followers shows follow search, decoration card and Follow/Unfollow.');

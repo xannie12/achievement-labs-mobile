@@ -24,7 +24,7 @@ struct PCQRScanner: View {
                 Text(cameraError ?? status).font(.subheadline).multilineTextAlignment(.center)
                 if cameraError != nil, let url = URL(string:UIApplication.openSettingsURLString) { Link("Open camera permission settings",destination:url) }
                 Button("Reset scanner") { collector = QRTransferCollector(queueOnly:queueOnly,autoDetect:true); status = collector.progress }
-                Text(queueOnly ? "Queue codes contain saved progress and delays, without sign-in tokens." : "Recognises sign-in, event-token and saved queue codes. Only scan your own transfers; sign-in codes contain private credentials.").font(.caption).foregroundStyle(.secondary)
+                if !queueOnly { Text("Only scan your own transfers.").font(.caption).foregroundStyle(.secondary) }
             }.padding().onAppear { collector = QRTransferCollector(queueOnly:queueOnly,autoDetect:true) }.navigationTitle(queueOnly ? "Scan queue codes" : "Scan QR codes").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() } } }
         }

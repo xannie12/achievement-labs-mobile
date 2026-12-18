@@ -4,8 +4,9 @@ import CryptoKit
 public enum LoginProfile: String, CaseIterable, Identifiable {
     case desktop = "Xbox desktop"
     case ios = "Xbox iOS"
+    case gamepass = "Xbox Game Pass"
     public var id: String { rawValue }
-    public var clientID: String { self == .desktop ? "000000004424da1f" : "000000004c12ae6f" }
+    public var clientID: String { self == .desktop ? "000000004424da1f" : self == .gamepass ? "000000004c20a908" : "000000004c12ae6f" }
     public var deviceType: String { self == .desktop ? "Win32" : "iOS" }
 }
 /// Uses existing public OAuth profiles and their registered desktop redirect.
@@ -20,7 +21,7 @@ public final class BrowserLogin {
     private static let scope = "service::user.auth.xboxlive.com::MBI_SSL"
     private static let redirect = "https://login.live.com/oauth20_desktop.srf"
     private static func b64(_ d: Data) -> String { d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
-    public init(session: URLSession = .shared, profile: LoginProfile = .ios) {
+    public init(session: URLSession = .shared, profile: LoginProfile = .desktop) {
         self.profile = profile
         self.session = session
         verifier = Self.b64(Data((0..<32).map { _ in UInt8.random(in: 0...255) }))
@@ -146,7 +147,19 @@ public final class BrowserLogin {
         let device = try await signed("https://device.auth.xboxlive.com/device/authenticate", ["RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT","Properties":["AuthMethod":"ProofOfPossession","Id":"{\(UUID().uuidString)}","DeviceType":profile.deviceType,"Version":"0.0.0","ProofKey":proof,"SerialNumber":"{\(UUID().uuidString)}"]], stage:"Xbox device authorization")
         guard let deviceToken = device["Token"] as? String else { throw LabsError.message("Xbox did not return device authorization.") }
         let xbox = try await signed("https://sisu.xboxlive.com/authorize", ["AccessToken":"t="+access,"AppId":client,"DeviceToken":deviceToken,"Sandbox":"RETAIL","UseModernGamertag":true,"SiteName":"user.auth.xboxlive.com","RelyingParty":"http://xboxlive.com","ProofKey":proof,"TokenType":"JWT"], stage:"Xbox account authorization")
-        guard let authorization = xbox["AuthorizationToken"] as? [String:Any], let token = authorization["Token"] as? String, let claims = authorization["DisplayClaims"] as? [String:Any] else { throw LabsError.message("Xbox returned incomplete authorization.") }
+        var authorization = xbox["AuthorizationToken"] as? [String:Any]
+        let hasUser = (xbox["UserToken"] as? [String:Any])?["Token"] is String
+        let hasTitle = (xbox["TitleToken"] as? [String:Any])?["Token"] is String
+        var remint = "not attempted"
+        if let userToken = (xbox["UserToken"] as? [String:Any])?["Token"] as? String, let titleToken = (xbox["TitleToken"] as? [String:Any])?["Token"] as? String {
+            let properties: [String:Any] = ["SandboxId":"RETAIL","UserTokens":[userToken],"DeviceToken":deviceToken,"TitleToken":titleToken]
+            do {
+                let reminted = try await signed("https://xsts.auth.xboxlive.com/xsts/authorize", ["RelyingParty":"http://xboxlive.com","TokenType":"JWT","Properties":properties], stage:"Xbox title authorization")
+                if reminted["Token"] is String { authorization = reminted; remint = "succeeded" } else { remint = "no token" }
+            } catch { remint = "failed: \(error.localizedDescription)" }
+        }
+        UserDefaults.standard.set("SISU tokens: user \(hasUser ? "yes" : "no") · title \(hasTitle ? "yes" : "no") · device yes · XSTS re-mint \(remint)", forKey: "gslAuthDiagnostic")
+        guard let authorization, let token = authorization["Token"] as? String, let claims = authorization["DisplayClaims"] as? [String:Any] else { throw LabsError.message("Xbox returned incomplete authorization.") }
         let xui = (claims["xui"] as? [[String:Any]])?.first ?? claims["xui"] as? [String:Any]
         guard let hash = xui?["uhs"] as? String, !hash.isEmpty else { throw LabsError.message("Xbox returned no account identity.") }
         var account = try await XboxService(session:session).connect("XBL3.0 x=\(hash);\(token)")

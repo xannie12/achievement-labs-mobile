@@ -41,7 +41,6 @@ struct IdentityLookupView: View {
                         working = false
                     }
                 }.disabled(bulk.isEmpty || working || m.account == nil)
-                Text("Tags that don't resolve are left out of the results.").font(.caption2).foregroundStyle(.secondary)
             }
             if !results.isEmpty {
                 Section("Results") {
@@ -53,7 +52,7 @@ struct IdentityLookupView: View {
                     }
                 }
             }
-            if m.account == nil { Section { Text("Sign in first — lookups use your Xbox authorization.").font(.caption).foregroundStyle(.secondary) } }
+            if m.account == nil { Section { Text("Sign in first.").font(.caption).foregroundStyle(.secondary) } }
         }.navigationTitle("XUID ↔ Gamertag").navigationBarTitleDisplayMode(.inline).labsPage()
     }
 }
@@ -100,7 +99,6 @@ struct StoreConverterView: View {
                     }
                 }
             }
-            Section { Text("Reads Microsoft's public Store catalog — no sign-in needed and nothing is sent to Xbox Live.").font(.caption2).foregroundStyle(.secondary) }
         }.navigationTitle("Store ID Converter").navigationBarTitleDisplayMode(.inline).labsPage()
     }
 }
@@ -146,7 +144,7 @@ struct LFGView: View {
                 selected = TitleListEntry(titleID: game.id, name: game.name, productID: "", serviceConfigID: scid)
                 status = ""
             } else {
-                status = "No SCID found for \(game.name). Pick another edition, or enter a SCID manually below. Details are in Settings, then Diagnostics."
+                status = "No SCID found for \(game.name). Pick another edition or enter a SCID manually."
             }
             working = false
         }
@@ -159,7 +157,7 @@ struct LFGView: View {
             searchResults = response.games
             status = searchResults.isEmpty ? "No games found. Try another name or enter a Title ID." : ""
         } catch {
-            status = "Search unavailable. Try again, or enter a Title ID. Details are in Settings, then Diagnostics."
+            status = "Search unavailable. Try again, or enter a Title ID."
         }
     }
     var body: some View {
@@ -187,7 +185,6 @@ struct LFGView: View {
                     Button(showUnsupported ? "Hide unsupported results" : "Show \(rankedResults.count - visibleResults.count) unsupported results") { showUnsupported.toggle() }
                         .font(.caption)
                 }
-                Text("Pick any game, even one not in your library. Its SCID fills in automatically.").font(.caption2).foregroundStyle(.secondary)
             }
             Section("Game") {
                 if !gamesLoaded {
@@ -197,12 +194,11 @@ struct LFGView: View {
                             if let found = await m.runTool({ account, api in try await TitleListExtractor(service: api).titles(xuid: account.xuid, account: account) }) {
                                 games = found
                                 gamesLoaded = true
-                                status = games.isEmpty ? "Your title history came back empty, so there is nothing to pick — use the manual SCID below." : ""
+                                status = games.isEmpty ? "Title history is empty. Use the manual SCID below." : ""
                             }
                             working = false
                         }
                     }.disabled(working || m.account == nil)
-                    Text("Pick the game from your own title history — its SCID fills in automatically, no UUID to hunt down.").font(.caption2).foregroundStyle(.secondary)
                 } else {
                     TextField("Search your games", text: $gameQuery).textInputAutocapitalization(.never).autocorrectionDisabled()
                     ForEach(filteredGames) { game in
@@ -216,7 +212,7 @@ struct LFGView: View {
                                         if let idx = games.firstIndex(where: { $0.titleID == game.titleID }) { games[idx] = filled }
                                         selected = filled; status = ""
                                     } else {
-                                        status = "Xbox returned no SCID for \(game.name.isEmpty ? "that game" : game.name) — enter it under the manual SCID below."
+                                        status = "No SCID for \(game.name.isEmpty ? "that game" : game.name). Enter it manually below."
                                     }
                                     working = false
                                 }
@@ -231,13 +227,10 @@ struct LFGView: View {
                     }
                     if let selected {
                         Text("Posting for \(selected.name.isEmpty ? "the selected game" : selected.name).").font(.caption2).foregroundStyle(.secondary)
-                    } else {
-                        Text("Tap a game to select it.").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
                 DisclosureGroup("Enter a SCID manually") {
                     TextField("Game SCID (UUID)", text: $manualSCID).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Text("Optional override. Search or the picker fills this in automatically.").font(.caption2).foregroundStyle(.secondary)
                 }
             }
             Section("Find posts") {
@@ -266,11 +259,11 @@ struct LFGView: View {
                     working = true
                     Task {
                         let target = effectiveSCID
-                        if let created = await m.runTool({ account, api in try await LFGService(service: api).create(scid: target, description: postText, account: account) }) { mine.append(created); postText = ""; status = "Posted. It is listed under Your posts below." }
+                        if let created = await m.runTool({ account, api in try await LFGService(service: api).create(scid: target, description: postText, account: account) }) { mine.append(created); postText = ""; status = "Posted." }
                         working = false
                     }
                 }.disabled(effectiveSCID.isEmpty || postText.isEmpty || working || m.account == nil)
-                Text("Xbox limits search-handle writes to about 20 per 5 minutes — posting and deleting both count.").font(.caption2).foregroundStyle(.secondary)
+                Text("Limit: about 20 posts and deletes per 5 minutes.").font(.caption2).foregroundStyle(.secondary)
             }
             if !mine.isEmpty {
                 Section("Your posts this session") {
@@ -294,7 +287,7 @@ struct LFGView: View {
                 }
             }
             if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
-            if m.account == nil { Section { Text("Sign in first — LFG uses your Xbox authorization.").font(.caption).foregroundStyle(.secondary) } }
+            if m.account == nil { Section { Text("Sign in first.").font(.caption).foregroundStyle(.secondary) } }
         }.navigationTitle("Looking for Group").navigationBarTitleDisplayMode(.inline).labsPage()
     }
 }
@@ -302,13 +295,35 @@ struct LFGView: View {
 struct SocialCleanupView: View {
     @EnvironmentObject var m: MobileModel
     @State private var counts: [SocialList: Int] = [:]
-    @State private var pending: SocialList?
+    @State private var pendingClear: SocialList?
     @State private var status = ""
     @State private var working = false
+    @State private var followTag = ""
+    @State private var followProfile: FollowProfile?
     var body: some View {
         Form {
-            Section {
-                Text("Three separate lists, three separate actions. Each one is permanent and cannot be undone from here — people would have to be added back one by one. Load the counts first, then clear only the list you mean to clear.").font(.caption).foregroundStyle(.secondary)
+            Section("Follow a gamertag") {
+                TextField("Gamertag", text: $followTag).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .onSubmit { searchFollow() }
+                Button("Search") { searchFollow() }
+                    .disabled(working || m.account == nil || followTag.trimmingCharacters(in: .whitespaces).isEmpty)
+                if let profile = followProfile {
+                    HStack(spacing: 12) {
+                        GameArt(url: profile.gamerpic, size: 56).clipShape(Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(profile.gamertag).font(.headline)
+                            if let score = profile.gamerscore { Text("\(score.formatted())G").font(.caption).foregroundStyle(.secondary) }
+                            if !profile.presence.isEmpty { Text(profile.presence).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                    HStack(spacing: 16) {
+                        if let n = profile.followers { Text("\(n.formatted()) followers").font(.caption) }
+                        if let n = profile.following { Text("\(n.formatted()) following").font(.caption) }
+                        if let n = profile.friends { Text("\(n.formatted()) friends").font(.caption) }
+                    }
+                    Button(profile.isFollowing ? "Unfollow" : "Follow") { toggleFollow(profile) }
+                        .disabled(working)
+                }
             }
             Section("Your lists") {
                 Button("Load counts") {
@@ -324,31 +339,179 @@ struct SocialCleanupView: View {
                 }.disabled(working || m.account == nil)
                 ForEach(SocialList.allCases) { list in
                     HStack {
-                        Text(list.rawValue)
-                        Spacer()
-                        if let count = counts[list] { Text("\(count)").foregroundStyle(.secondary) }
-                        Button("Clear", role: .destructive) { pending = list }.disabled(working || m.account == nil || (counts[list] ?? 0) == 0)
+                        NavigationLink { SocialListView(list: list) } label: {
+                            HStack {
+                                Text(list.rawValue)
+                                Spacer()
+                                if let count = counts[list] { Text(count.formatted()).foregroundStyle(.secondary) }
+                            }
+                        }
+                        Button("Clear", role: .destructive) { pendingClear = list }
+                            .buttonStyle(.borderless)
+                            .disabled(working || m.account == nil || counts[list] == 0)
                     }
                 }
             }
             if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
-            if m.account == nil { Section { Text("Sign in first — this acts on your own account only.").font(.caption).foregroundStyle(.secondary) } }
-        }.navigationTitle("Delete All Friends").navigationBarTitleDisplayMode(.inline).labsPage()
-        .confirmationDialog("Clear this list?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
-            Button("Delete all \(pending?.rawValue ?? "")", role: .destructive) {
-                guard let list = pending else { return }
-                pending = nil; working = true
+            if m.account == nil { Section { Text("Sign in first.").font(.caption).foregroundStyle(.secondary) } }
+        }.navigationTitle("Friends and followers").navigationBarTitleDisplayMode(.inline).labsPage()
+        .confirmationDialog("Clear this list?", isPresented: Binding(get: { pendingClear != nil }, set: { if !$0 { pendingClear = nil } }), titleVisibility: .visible) {
+            Button("Remove all \(pendingClear?.rawValue ?? "")", role: .destructive) {
+                guard let list = pendingClear else { return }
+                pendingClear = nil; working = true
                 Task {
                     if let removed = await m.runTool({ account, api in try await SocialCleanup(service: api).removeAll(of: list, account: account) }) {
-                        status = "Removed \(removed) from \(list.rawValue). Reload counts to verify."
+                        status = "Removed \(removed.formatted()) from \(list.rawValue). Reload counts to verify."
                         counts[list] = nil
                     }
                     working = false
                 }
             }
-            Button("Cancel", role: .cancel) { pending = nil }
+            Button("Cancel", role: .cancel) { pendingClear = nil }
         } message: {
-            if let pending { Text("This permanently removes every \(pending.rawValue.lowercased()) entry shown (\(counts[pending] ?? 0)). The other two lists are not touched.") }
+            if let pendingClear {
+                Text("This permanently removes \(counts[pendingClear].map { "all \($0.formatted()) people" } ?? "everyone") on your \(pendingClear.rawValue) list. The other lists are not touched. This cannot be undone.")
+            }
+        }
+    }
+    private func searchFollow() {
+        working = true
+        Task {
+            let tag = followTag
+            if let found = await m.runTool({ account, api in try await SocialCleanup(service: api).followProfile(gamertag: tag, account: account) }) {
+                followProfile = found; status = ""
+            }
+            working = false
+        }
+    }
+    private func toggleFollow(_ profile: FollowProfile) {
+        working = true
+        Task {
+            let done = await m.runTool { account, api -> Bool in
+                try await SocialCleanup(service: api).setFollowing(!profile.isFollowing, target: profile.xuid, account: account)
+                return true
+            }
+            if done == true {
+                followProfile?.isFollowing.toggle()
+                status = profile.isFollowing ? "Unfollowed \(profile.gamertag)." : "Following \(profile.gamertag)."
+                counts[.following] = nil
+            }
+            working = false
+        }
+    }
+}
+
+struct SocialListView: View {
+    @EnvironmentObject var m: MobileModel
+    let list: SocialList
+    @State private var people: [SocialPerson] = []
+    @State private var total: Int?
+    @State private var nextSkip = 0
+    @State private var hasMore = true
+    @State private var loaded = false
+    @State private var working = false
+    @State private var pendingRemove: SocialPerson?
+    @State private var pendingClear = false
+    @State private var status = ""
+    var body: some View {
+        Form {
+            Section {
+                if !loaded {
+                    Text(m.account == nil ? "Sign in first." : "Loading...")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if people.isEmpty {
+                    Text("Nobody on this list.").font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(people) { person in
+                    HStack(spacing: 12) {
+                        GameArt(url: person.gamerpic, size: 40).clipShape(Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(person.gamertag.isEmpty ? "XUID \(person.xuid)" : person.gamertag)
+                            if !person.gamertag.isEmpty {
+                                Text("XUID \(person.xuid)").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Button("Remove", role: .destructive) { pendingRemove = person }
+                            .buttonStyle(.borderless)
+                            .disabled(working)
+                    }
+                }
+                if loaded && hasMore {
+                    Button(working ? "Loading..." : "Load more") { loadMore(reset: false) }
+                        .disabled(working)
+                }
+                if loaded, let total {
+                    Text("Showing \(people.count.formatted()) of \(total.formatted()).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if loaded && !people.isEmpty {
+                Section {
+                    Button("Remove all \(list.rawValue.lowercased())", role: .destructive) { pendingClear = true }
+                        .disabled(working)
+                }
+            }
+            if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
+            if m.account == nil { Section { Text("Sign in first.").font(.caption).foregroundStyle(.secondary) } }
+        }.navigationTitle(list.rawValue).navigationBarTitleDisplayMode(.inline).labsPage()
+        .task { if !loaded && m.account != nil { loadMore(reset: true) } }
+        .confirmationDialog("Remove this person?", isPresented: Binding(get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } }), titleVisibility: .visible) {
+            Button("Remove \(pendingRemove?.gamertag.isEmpty == false ? pendingRemove!.gamertag : "person")", role: .destructive) {
+                guard let person = pendingRemove else { return }
+                pendingRemove = nil; working = true
+                Task {
+                    let done = await m.runTool { account, api -> Bool in
+                        try await SocialCleanup(service: api).remove(person, account: account)
+                        return true
+                    }
+                    if done == true {
+                        people.removeAll { $0.xuid == person.xuid }
+                        if let total { self.total = max(0, total - 1) }
+                        status = "Removed \(person.gamertag.isEmpty ? person.xuid : person.gamertag)."
+                    }
+                    working = false
+                }
+            }
+            Button("Cancel", role: .cancel) { pendingRemove = nil }
+        } message: {
+            if let pendingRemove {
+                Text("Remove \(pendingRemove.gamertag.isEmpty ? "XUID \(pendingRemove.xuid)" : pendingRemove.gamertag) from your \(list.rawValue) list? This cannot be undone.")
+            }
+        }
+        .confirmationDialog("Clear this list?", isPresented: $pendingClear, titleVisibility: .visible) {
+            Button("Remove all \(list.rawValue.lowercased())", role: .destructive) {
+                pendingClear = false; working = true
+                Task {
+                    if let removed = await m.runTool({ account, api in try await SocialCleanup(service: api).removeAll(of: list, account: account) }) {
+                        status = "Removed \(removed.formatted()) from \(list.rawValue)."
+                        people = []; total = 0; hasMore = false
+                    }
+                    working = false
+                }
+            }
+            Button("Cancel", role: .cancel) { pendingClear = false }
+        } message: {
+            Text("This permanently removes \(total.map { "all \($0.formatted()) people" } ?? "everyone") on your \(list.rawValue) list. This cannot be undone.")
+        }
+    }
+    private func loadMore(reset: Bool) {
+        working = true
+        Task {
+            let skip = reset ? 0 : nextSkip
+            if let page = await m.runTool({ account, api in try await SocialCleanup(service: api).page(of: list, skip: skip, account: account) }) {
+                if reset { people = page.people } else {
+                    let known = Set(people.map(\.xuid))
+                    people += page.people.filter { !known.contains($0.xuid) }
+                }
+                if let pageTotal = page.total { total = pageTotal }
+                nextSkip = page.nextSkip
+                hasMore = page.hasMore
+                loaded = true
+                if page.people.isEmpty && page.hasMore { status = "No \(list.rawValue.lowercased()) in this batch. Load more to keep looking." }
+                else { status = "" }
+            }
+            working = false
         }
     }
 }
@@ -377,7 +540,7 @@ struct TitleListExtractorView: View {
                         working = false
                     }
                 }.disabled(who.isEmpty || working || m.account == nil)
-                Text("If this fails with a refusal, that profile's game history isn't visible to you — Xbox enforces their privacy setting on the server, and no tool can read around it.").font(.caption2).foregroundStyle(.secondary)
+                Text("Private game history cannot be read.").font(.caption2).foregroundStyle(.secondary)
             }
             if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
             if !entries.isEmpty {

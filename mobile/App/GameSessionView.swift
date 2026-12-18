@@ -15,13 +15,49 @@ struct QueueView: View {
         return m.queue.filter { $0.achievement.name.localizedCaseInsensitiveContains(query) || $0.achievement.detail.localizedCaseInsensitiveContains(query) || $0.game.name.localizedCaseInsensitiveContains(query) }
     }
     private var searchingQueue:Bool { !queueSearch.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+    /// Row title without the catalog's trailing [Value]/[Rank] field tag;
+    /// display only, matching keeps the full display name.
+    private func statTitle(_ displayName:String) -> String {
+        var title=displayName.trimmingCharacters(in:.whitespacesAndNewlines)
+        for suffix in ["[Value]","[Rank]"] where title.hasSuffix(suffix) {
+            title=String(title.dropLast(suffix.count)).trimmingCharacters(in:.whitespacesAndNewlines)
+            break
+        }
+        return title.isEmpty ? displayName : title
+    }
     var body:some View {
         NavigationStack {
             GeometryReader { window in
                 ScrollView {
                     VStack(alignment:.leading,spacing:12) {
-                        if let game { GameHeader(game:game).labsTile() }
+                        if let game {
+                            VStack(alignment:.leading,spacing:10) {
+                                GameHeader(game:game)
+                                Divider()
+                                HStack(spacing:0) {
+                                    sessionStat("Time played",value:m.playedHours[game.id].map { Playtime.text(hours:$0) } ?? "—")
+                                    Divider().frame(height:32)
+                                    sessionStat("Achievements",value:"\(game.unlocked)/\(game.total > 0 ? String(game.total) : "?")")
+                                    Divider().frame(height:32)
+                                    sessionStat("Completion",value:game.completionPercent.map { "\($0)%" } ?? "—")
+                                    if let gamerscore=game.currentGamerscore {
+                                        Divider().frame(height:32)
+                                        sessionStat("Gamerscore",value:game.totalGamerscore.map { "\(gamerscore.formatted())/\($0.formatted()) G" } ?? "\(gamerscore.formatted()) G")
+                                    }
+                                }
+                            }.labsTile()
+                        }
                         else { VStack(alignment:.leading,spacing:8) { Text("Choose a game").font(.headline); Text("Open a game from Library, or enter a Title ID in Session Settings.").font(.subheadline).foregroundStyle(.secondary) }.labsTile() }
+                        if let game, m.statsTitleID == game.id, !m.statsRows.isEmpty {
+                            VStack(alignment:.leading,spacing:10) {
+                                HStack { Text("Stats").font(.headline); Spacer(); Button("Refresh") { Task { await m.refreshStats() } }.font(.caption).disabled(m.statsLoading) }
+                                ForEach(m.statsRows) { row in
+                                    HStack { Text(statTitle(row.definition.displayName)).font(.subheadline); Spacer(); Text(row.currentValue ?? "Not confirmed").font(.subheadline).foregroundStyle(.secondary) }
+                                    if row.id != m.statsRows.last?.id { Divider() }
+                                }
+                                if !m.statsStatus.isEmpty { Text(m.statsStatus).font(.caption).foregroundStyle(.secondary) }
+                            }.labsTile()
+                        }
                         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),alignment:.top),count:window.size.width >= 650 && window.size.width > window.size.height ? 2 : 1),alignment:.leading,spacing:12) {
                             queueTile
                         }
@@ -49,7 +85,16 @@ struct QueueView: View {
                 #endif
             }
             .task(id:m.queueTitle) { do { try await Task.sleep(nanoseconds:400_000_000);try Task.checkCancellation();await m.lookupTitle(m.queueTitle) } catch {} }
+            .task(id:(game?.id ?? "") + "|" + (m.account?.xuid ?? "")) {
+                if let game { await m.readPlaytime(game.id); await m.loadStats(game) }
+            }
         }
+    }
+    private func sessionStat(_ label:String,value:String)->some View {
+        VStack(spacing:2) {
+            Text(value).font(.subheadline.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+        }.frame(maxWidth:.infinity)
     }
     private var queueTile:some View {
         VStack(alignment:.leading,spacing:10) {

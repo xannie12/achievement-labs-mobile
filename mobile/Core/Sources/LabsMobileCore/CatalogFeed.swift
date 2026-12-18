@@ -12,6 +12,7 @@ public struct CatalogEntry: Codable, Equatable {
     public let path: String?
     public let sha256: String?
     public let size: Int?
+    public let underConstruction: Bool?
 }
 public struct CatalogIndex: Codable {
     public let schema: Int
@@ -21,24 +22,32 @@ public struct CatalogIndex: Codable {
 }
 struct CatalogTitleFile: Codable { let titleId: String; let template: String; let recipes: MobileRecipes }
 
-/// Signed per-title event catalog (Achievement-Labs/achievement-labs-catalog, mobile/v2). The app ships no event
+/// Signed per-title event catalog (xannie12/mobile-catalog, mobile/v2). The app ships no event
 /// data: it verifies index.json against the catalog key, then downloads one title's recipes when that title is opened.
 public enum CatalogFeed {
-    public static let root = "/achievement-labs-catalog/mobile/v2/"
-    public static let base = "https://achievement-labs.github.io" + root
+    public static let root = "/mobile-catalog/mobile/v2/"
+    public static let base = "https://xannie12.github.io" + root
     public static let index = URL(string: base + "index.json")!
     public static let signature = URL(string: base + "index.json.sig")!
-    /// keys/catalog-signing-public.pem in the catalog repository (ECDSA P-256, SubjectPublicKeyInfo).
-    public static let releaseKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiIaqzqlQ/shFS/tYo29/IajITEX4btn8NSaCx3tCVYWy1fkvBGWWqYIGKg5uouLJ93m5mFNYg8Nk7QfDDUoYEw=="
+    /// keys/catalog-signing-public.pem in the Gamerscore Labs catalog repository (ECDSA P-256, SubjectPublicKeyInfo).
+    public static let releaseKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpR/G8qR7tTcwvLTSvBIwYC4GFv2sTnvdwN2EfWq3clqh6VX5Fr1omRn1+AQZnXPSiLVDrExDnUPG6N7673tTwg=="
     /// Replaced only by unit tests, which sign with an ephemeral key.
     static var publicKey = releaseKey
     public static let indexLimit = 8*1024*1024, signatureLimit = 1024, titleLimit = 4*1024*1024, maxTitles = 20000
     static let titlePath = #"^titles/[0-9]{1,10}\.[0-9a-f]{12}\.json$"#
 
     public static func allowed(_ url: URL) -> Bool {
-        guard url.scheme == "https", url.host == "achievement-labs.github.io", url.user == nil, url.query == nil, url.path.hasPrefix(root) else { return false }
-        let rest = String(url.path.dropFirst(root.count))
-        return rest == "index.json" || rest == "index.json.sig" || rest.range(of:titlePath,options:.regularExpression) != nil
+        guard url.scheme == "https", url.host == "xannie12.github.io", url.user == nil, url.query == nil else { return false }
+        if url.path.hasPrefix(root) {
+            let rest = String(url.path.dropFirst(root.count))
+            return rest == "index.json" || rest == "index.json.sig" || rest.range(of:titlePath,options:.regularExpression) != nil
+        }
+        // The signed v1 stats catalog (StatsCatalog) shares the host and key.
+        if url.path.hasPrefix(StatsCatalog.root) {
+            let rest = String(url.path.dropFirst(StatsCatalog.root.count))
+            return rest == "manifest.json" || rest == "manifest.json.sig" || rest.range(of:titlePath,options:.regularExpression) != nil
+        }
+        return false
     }
     /// The catalog signs with IEEE P1363 (32-byte r || 32-byte s), base64 with a trailing newline (tools/sign.py).
     public static func verify(_ data: Data, signature: Data) -> Bool {
@@ -76,7 +85,7 @@ public enum CatalogFeed {
         guard file.template.utf8.count <= 1024*1024, !file.recipes.recipes.isEmpty, file.recipes.recipes.count <= 10000 else { throw LabsError.message("Event data limit exceeded.") }
         for (achievement, requests) in file.recipes.recipes {
             guard JSON.numeric(achievement), achievement.count <= 10 else { throw LabsError.message("Invalid achievement ID in event data.") }
-            _ = try Catalogue.build(template:file.template,requests:requests,title:id,xuid:"0")
+            _ = try Catalogue.build(template:file.template,requests:requests,loop:file.recipes.loops?[achievement] ?? 1,title:id,xuid:"0")
         }
         return SyncedTitle(template:file.template,recipes:file.recipes)
     }
