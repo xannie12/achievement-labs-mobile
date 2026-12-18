@@ -133,10 +133,10 @@ console.log('Compact session controls, separate settings, poster/hero selection 
 
 for(const id of ['headerActions','nav','title'])nodes[id]={innerHTML:'',textContent:''};
 for(const target of ['home','library','find','game','queue','spoof','session-settings','settings']){
- run(`page=${JSON.stringify(target)};nav()`);assert.match(nodes.headerActions.innerHTML,/data-action="scan"/);
+ run(`page=${JSON.stringify(target)};nav()`);assert.doesNotMatch(nodes.headerActions.innerHTML,/Scan QR|data-action="scan"/);assert.match(nodes.nav.innerHTML,/<svg/);
  if(target==='queue'||target==='session-settings')assert.match(nodes.headerActions.innerHTML,/Session Settings|Done/);
 }
-console.log('Global QR scan is present alongside existing actions on every Android main and detail page.');
+console.log('No duplicate header Scan QR; tab bar uses SVG icons.');
 
 assert.match(run(`eventTokenExpiry({hasEventToken:true},0)`),/Expiry unknown/);
 assert.match(run(`eventTokenExpiry({hasEventToken:true,eventTokenExpiresAt:'2030-01-01T01:00:00Z'},Date.parse('2030-01-01T00:00:00Z'))`),/1h 0m/);
