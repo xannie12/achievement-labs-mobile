@@ -151,6 +151,15 @@ run(`copyResult={gamertag:'Real Tag',image:'https://assets.xboxgamer.pics/titles
 assert.match(run(`gamerpicSettings()`),/Real Tag/);
 assert.match(run(`gamerpicSettings()`),/Use this gamerpic/);
 run(`copyResult=null;`);
+run(`gamerpicTitles=Array.from({length:250},(_,i)=>({name:'Game '+i,title:'5841'+String(i).padStart(4,'0'),pics:['28000','28001']}));gamerpicQuery='';gamerpicTitle=null;gamerpicLimit=100;`);
+let gallery=run(`gamerpicSettings()`);
+assert.match(gallery,/Showing 100 of 250 games/);
+assert.match(gallery,/assets\.xboxgamer\.pics\/titles\/58410000\/28000\.png/);
+assert.match(gallery,/Load more games/);
+run(`gamerpicLimit=300;`);
+assert.match(run(`gamerpicSettings()`),/Showing 250 of 250 games/);
+assert.doesNotMatch(run(`gamerpicSettings()`),/Load more games/);
+run(`gamerpicTitles=null;gamerpicLimit=100;`);
 console.log('Gamerpic tab shows copy search and result with Use this gamerpic.');
 
 run(`followTag='';followResult=null;`);

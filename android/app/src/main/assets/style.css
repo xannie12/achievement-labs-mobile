@@ -186,3 +186,6 @@ dialog button{margin-top:8px}
   .session-tile>button{margin-top:auto}
 }
 @media(max-width:400px){nav button{font-size:10px}}
+
+.pic-row{width:100%;text-align:left;background:none;border:0;border-bottom:.5px solid var(--row-line);border-radius:0;color:inherit;font:inherit;cursor:pointer}
+.pic-row:last-of-type{border-bottom:0}
