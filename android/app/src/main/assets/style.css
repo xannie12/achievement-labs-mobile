@@ -1,6 +1,6 @@
-/* Gamerscore Labs Android: same design language as iOS.
-   Tokens mirror MobileAppearance.swift: backdrop #102330, glass tint #111E27
-   at 84% opacity with blur, accent #86D7AC, 17px card radius, white 12% hairline. */
+/* Gamerscore Labs Android: same design language as iOS, rendered with
+   solid opaque surfaces. Older WebViews lack color-mix/backdrop-filter,
+   which left cards transparent over a bright backdrop on device. */
 :root{
   color-scheme:dark;
   --green:#86d7ac;--accent-text:#0c2019;
@@ -9,45 +9,36 @@
   --muted:rgba(235,245,240,.62);
   --hairline:rgba(255,255,255,.12);
   --row-line:rgba(255,255,255,.08);
-  --fill:rgba(255,255,255,.08);
-  --fill-strong:rgba(255,255,255,.14);
+  --fill:#1e2a34;
+  --fill-strong:#2a3945;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html{background:#102330}
-body{margin:0;min-height:100vh;isolation:isolate;background:#102330;color:#fff;
-  font:17px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;letter-spacing:-.01em}
-#appBackdrop{position:fixed;inset:0;pointer-events:none;z-index:-1;background:#102330;overflow:hidden}
-#backdropImage{width:100%;height:100%;object-fit:cover;object-position:center;filter:blur(var(--art-blur));transform:scale(1.03)}
-#appBackdrop:after{content:'';position:absolute;inset:0;background:rgba(0,0,0,var(--art-dim))}
+html{background:#0a0f14}
+body{margin:0;min-height:100vh;isolation:isolate;background:#0a0f14;color:#fff;
+  font:16px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;letter-spacing:-.01em}
+#appBackdrop{position:fixed;inset:0;pointer-events:none;z-index:-1;background:#0a0f14;overflow:hidden}
+#backdropImage{width:100%;height:100%;object-fit:cover;object-position:center;opacity:.32;transform:scale(1.03)}
+#appBackdrop:after{content:'';position:absolute;inset:0;background:rgba(4,7,10,.68)}
 #appBackdrop[hidden]{display:none}
 
-/* Glass surface, identical recipe to LabsGlassSurface */
-.card,header,nav,.tabs,#busy,#toast,dialog{
-  background:color-mix(in srgb,rgba(17,30,39,var(--glass-opacity)) 94%,var(--glass-tint));
-  backdrop-filter:blur(var(--glass-blur)) saturate(1.4);
-  -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.4);
-  border:.5px solid var(--hairline);
-}
-.glass-off .card,.glass-off header,.glass-off nav,.glass-off .tabs,.glass-off #busy,.glass-off #toast,.glass-off dialog{
-  background:color-mix(in srgb,#111e27 94%,var(--glass-tint));backdrop-filter:none;-webkit-backdrop-filter:none}
-@media(prefers-reduced-transparency:reduce){
-  .card,header,nav,.tabs,#busy,#toast,dialog{background:#111e27;backdrop-filter:none;-webkit-backdrop-filter:none}}
+/* Opaque dark surfaces matching iOS rendered look; no blur dependence */
+.card,#busy,#toast,dialog{background:#151f28;border:1px solid var(--hairline)}
+header,nav,.tabs{background:#0e151c;border:1px solid var(--hairline)}
 .oled body,.oled #appBackdrop{background:#000}
-.oled .card,.oled .card.hero,.oled header,.oled nav,.oled .tabs,.oled #busy,.oled #toast,.oled dialog{
-  background:#000;backdrop-filter:none;-webkit-backdrop-filter:none}
+.oled .card,.oled .card.hero,.oled header,.oled nav,.oled .tabs,.oled #busy,.oled #toast,.oled dialog{background:#000}
 .oled #appBackdrop{display:none}
 
 /* Navigation bar: iOS large-title style */
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;
-  gap:10px;padding:10px 16px;min-height:56px;border-width:0 0 .5px}
-header h1{font-size:22px;font-weight:700;letter-spacing:-.02em;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  gap:8px;padding:8px 12px;min-height:52px;border-width:0 0 .5px}
+header h1{flex:1;min-width:0;font-size:20px;font-weight:700;letter-spacing:-.02em;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #headerActions{display:flex;gap:4px;flex-shrink:0}
-#headerActions button{font-size:15px;min-height:44px;padding:8px 10px}
+#headerActions button{font-size:13px;min-height:38px;padding:6px 9px;white-space:nowrap}
 
-main{max-width:900px;margin:auto;padding:12px 16px 120px}
-h2{font-size:17px;font-weight:600;margin:0 0 10px}
+main{max-width:900px;margin:auto;padding:10px 14px 110px}
+h2{font-size:16px;font-weight:600;margin:0 0 8px}
 h3{font-size:15px;font-weight:600;margin:14px 0 8px}
-p{font-size:15px;line-height:1.45;margin:8px 0}
+p{font-size:14px;line-height:1.45;margin:6px 0}
 small,.muted{color:var(--muted)}
 small{font-size:13px}
 a{color:var(--green)}
@@ -55,24 +46,25 @@ hr{border:0;border-top:.5px solid var(--row-line);margin:14px 0}
 .line{height:.5px;background:var(--row-line);margin:12px 0}
 
 /* Grouped card = iOS insetGrouped section / labsTile */
-.card{padding:14px;margin:12px 0;border-radius:17px}
+.card{padding:12px;margin:10px 0;border-radius:16px}
 .card.hero{border-color:rgba(134,215,172,.27)}
-.brand-wordmark{display:block;width:min(100%,340px);height:auto;margin:0 0 18px;object-fit:contain}
-.title{font-size:20px;font-weight:600;letter-spacing:-.02em;overflow-wrap:anywhere}
+.brand-wordmark{display:block;width:min(100%,300px);height:auto;margin:0 0 12px;object-fit:contain}
+.title{font-size:18px;font-weight:600;letter-spacing:-.02em;overflow-wrap:anywhere}
 .score{color:var(--green);font-size:17px;font-weight:600;margin-top:2px}
 
 /* Buttons: iOS bordered / borderedProminent */
 button{font:inherit;font-size:15px;font-weight:600;border:0;cursor:pointer;
   color:var(--green);background:var(--fill);padding:10px 14px;border-radius:12px;min-height:44px}
-button:active{filter:brightness(1.35)}
+button:active{opacity:.75}
 button:disabled{opacity:.35}
 button.primary{background:var(--green);color:var(--accent-text)}
 button.danger{color:#ff6961;background:rgba(255,105,97,.12)}
 button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--green);outline-offset:2px}
-.actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
-.actions>*{flex:1;min-width:110px}
+.card>button,.card details>button{display:block;width:100%;margin:8px 0}
+.actions{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+.actions>*{width:100%}
 .actions button{min-height:44px}
-.actions label{flex-direction:column;align-items:stretch;gap:6px;padding:0;min-width:140px}
+.actions label{flex-direction:column;align-items:stretch;gap:6px;padding:0}
 .actions select{margin:0}
 
 /* Fields: iOS rounded text field */
@@ -103,8 +95,8 @@ label input[type=checkbox]:checked:after{left:22px}
 .row b{font-size:16px;font-weight:500}
 .row small{display:block;margin-top:2px}
 .art{width:52px;height:52px;border-radius:10px;object-fit:cover;background:rgba(255,255,255,.08);flex-shrink:0}
-.avatar{width:56px;height:56px;border-radius:50%}
-.complete{background:rgba(134,215,172,.1);border-radius:12px;padding-left:8px;padding-right:8px}
+.avatar{width:48px;height:48px;border-radius:50%}
+.complete{background:#182a22;border-radius:12px;padding-left:8px;padding-right:8px}
 .badge{display:block;color:var(--green);margin-top:2px;font-size:13px;font-weight:500}
 .pill{display:inline-block;font-size:12px;font-weight:500;background:var(--fill);padding:4px 9px;border-radius:999px;margin-top:4px}
 .mythic{color:#70c98a;font-size:16px}
@@ -115,13 +107,14 @@ label input[type=checkbox]:checked:after{left:22px}
 
 /* Hero stat tiles */
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
-.stat{padding:14px;background:rgba(134,215,172,.07);border:.5px solid var(--hairline);border-radius:14px}
+.stat{padding:12px;background:#18242e;border:.5px solid var(--hairline);border-radius:14px}
 .stat b{display:block;font-size:26px;font-weight:600;margin-top:6px;font-variant-numeric:tabular-nums}
 
 /* Segmented control */
-.tabs{display:flex;gap:3px;padding:3px;border-radius:12px;overflow-x:auto;margin:12px 0}
-.tabs button{flex:1;min-width:64px;min-height:36px;background:transparent;color:var(--muted);
-  font-size:14px;font-weight:500;padding:7px 6px;border-radius:9px}
+.tabs{display:flex;gap:3px;padding:3px;border-radius:12px;overflow-x:auto;margin:10px 0;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:0 0 auto;min-height:36px;background:transparent;color:var(--muted);
+  font-size:13px;font-weight:500;padding:7px 12px;border-radius:9px;white-space:nowrap}
 .tabs button.active{background:var(--fill-strong);color:#fff;font-weight:600}
 
 /* Tab bar: iOS style, accent active, no pill */
@@ -161,7 +154,7 @@ dialog button{margin-top:8px}
 .tile-heading h2{margin:0}
 .tile-heading small{text-align:right}
 .session-metrics{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
-.session-metrics div{background:rgba(255,255,255,.05);border:.5px solid var(--hairline);border-radius:14px;padding:12px}
+.session-metrics div{background:#18242e;border:.5px solid var(--hairline);border-radius:14px;padding:12px}
 .session-metrics b{display:block;font-size:21px;font-weight:500;font-variant-numeric:tabular-nums;margin-top:4px}
 .session-tile>button{width:100%;min-height:44px}
 .session-tile p{font-size:14px;margin:10px 0}
@@ -183,11 +176,11 @@ dialog button{margin-top:8px}
 @media(min-width:700px){
   .stats{grid-template-columns:repeat(4,1fr)}
   nav{padding-left:15%;padding-right:15%}
-  .card{padding:18px}
+  .card{padding:16px}
 }
 @media(min-width:650px) and (orientation:landscape){
   .session-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   .session-tile{display:flex;flex-direction:column}
   .session-tile>button{margin-top:auto}
 }
-@media(max-width:400px){nav button{font-size:10px}.actions>*{min-width:88px}}
+@media(max-width:400px){nav button{font-size:10px}}

@@ -101,7 +101,7 @@ if(settingsTab==='App')body=`<div class="card"><h2>Launch page</h2><select id="l
 if(settingsTab==='Tools')body=toolsSettings();
 if(settingsTab==='Diagnostics')body=diagnosticsSettings();
 if(settingsTab==='Appearance')body=appearanceSettings();
-return `<div class="actions">${button('Scan QR','scan')}</div><div class="tabs">${['Account','Sync','Library','Tools','App','Appearance','Diagnostics'].map(x=>button(x,'settingsTab',x,x===settingsTab?'active':'')).join('')}</div>${body}`;}
+return `<div class="tabs">${['Account','Sync','Library','Tools','App','Appearance','Diagnostics'].map(x=>button(x,'settingsTab',x,x===settingsTab?'active':'')).join('')}</div>${body}`;}
 
 let socialOpen='',socialPeople={},socialSkip={},socialMore={},socialTotal={},diagnosticsReport='',gamerpicTitles=null,gamerpicQuery='',gamerpicTitle=null,copyGamertag='',copyResult=null,followTag='',followResult=null,toolResults={},lfgPosts=[],lfgMine=[],lfgGame='',lfgGameName='',lfgSearchQuery='',lfgResults=[],lfgShowUnsupported=false;
 function diagnosticsSettings(){return `<div class="card"><h2>Support report</h2><p class="muted">Contains no tokens or passwords.</p><div class="actions">${button('Load report','loadDiagnostics','','primary')}${button('Copy full diagnostics report','copyDiagnostics')}</div>${diagnosticsReport?`<pre class="report">${esc(diagnosticsReport)}</pre>`:'<p class="muted">No report loaded yet.</p>'}</div>`;}
