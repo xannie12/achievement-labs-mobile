@@ -518,7 +518,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             let bodies = try catalogue.payloads(title: game.id, achievement: row.id, xuid: active.xuid)
             for body in bodies { try Task.checkCancellation(); guard foreground || (allowBackground && queueBackgroundAllowed) else { throw CancellationError() }; try await api.sendEvent(body, account: active,route:.windows) }
         } else {
-            do { try await api.titleUnlock(row, game: game, account: account) }
+            do { try await api.titleUnlock(row, game: game, account: account); titleUnlockDiagnostics = "Title unlock succeeded for \(game.name) (Title \(game.id), achievement \(row.id)) · profile \(account.loginProfile ?? "unknown") · " + Date().formatted(date:.numeric,time:.standard) }
             catch {
                 if let failure = error as? XboxHTTPFailure {
                     titleUnlockDiagnostics = "Title unlock failed for \(game.name) (Title \(game.id), achievement \(row.id)). " + failure.diagnostic.replacingOccurrences(of: "\n", with: " · ")
