@@ -55,4 +55,11 @@ public class CatalogueTests {
   try{c.merge(feed);fail("Wrong game identity must reject the pack");}catch(Exception expected){}
   assertEquals(before,c.synced.toString());
  }
+ @Test public void underConstructionFlagPresentAndAbsent()throws Exception{
+  publish(2,titleFile(TEMPLATE));Catalogue c=catalogue();c.sync();
+  assertFalse(c.underConstruction("7"));assertEquals(0,c.underConstructionTitles().length());
+  c.index.getJSONObject("7").put("underConstruction",true);
+  assertTrue(c.underConstruction("7"));assertEquals("7",c.underConstructionTitles().getString(0));
+  assertFalse(c.payloads("7","1","0").isEmpty());
+ }
 }

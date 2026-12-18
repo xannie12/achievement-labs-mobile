@@ -61,16 +61,39 @@ public final class Core {
    if(data.length>180*1024||!hash(data).equals(digest))throw new Exception("QR checksum failed.");JSONObject p=new JSONObject(text(data));if("ALQ1".equals(format)){if(data.length>128*1024)throw new Exception("Queue QR too large.");return new JSONObject().put("queue",p);}if(p.getString("key").length()!=43||un64(p.getString("file")).length>128*1024)throw new Exception("Invalid QR transfer.");return new JSONObject().put("key",p.getString("key")).put("file",p.getString("file"));
   }
  }
- static List<String> payloads(String template,JSONArray requests,String title,String xuid,long now)throws Exception{
-  numeric(title);numeric(xuid);if(requests.length()<1||requests.length()>1000)throw new Exception("Invalid mapping.");List<String> result=new ArrayList<>();String stamp=Instant.ofEpochMilli(now).toString(),session=UUID.randomUUID().toString();
-  for(int n=0;n<requests.length();n++){
-   String body=template.startsWith("\ufeff")?template.substring(1):template;JSONArray ops=requests.getJSONArray(n);if(ops.length()<1||ops.length()>100)throw new Exception("Invalid mapping operations.");
+ static List<String> payloads(String template,JSONArray requests,String title,String xuid,long now)throws Exception{return payloads(template,requests,1,title,xuid,now);}
+ // Loop is the total number of sends of the request list (upstream catalog PR #20 / desktop PR #119),
+ // each send with a fresh sequence value; capped at 2,000 sends. Loop absent means one send.
+ static List<String> payloads(String template,JSONArray requests,int loop,String title,String xuid,long now)throws Exception{
+  numeric(title);numeric(xuid);if(requests.length()<1||requests.length()>1000||loop<1||(long)requests.length()*loop>2000)throw new Exception("Invalid mapping.");List<String> result=new ArrayList<>();String stamp=Instant.ofEpochMilli(now).toString(),session=UUID.randomUUID().toString();
+  for(int n=0;n<requests.length()*loop;n++){
+   String body=template.startsWith("\ufeff")?template.substring(1):template;JSONArray ops=requests.getJSONArray(n%requests.length());if(ops.length()<1||ops.length()>100)throw new Exception("Invalid mapping operations.");
    for(int i=0;i<ops.length();i++){JSONObject op=ops.getJSONObject(i);String target=op.getString("target"),value=op.getString("value");if(target.isEmpty()||!body.contains(target)||value.length()>1024*1024)throw new Exception("Mapping does not match template.");int count=(body.length()-body.replace(target,"").length())/target.length();if((long)body.length()+(long)count*(value.length()-target.length())>2*1024*1024)throw new Exception("Payload expansion limit.");body=body.replace(target,value);}
    body=body.replace("REPLACESEQ",Long.toString(now+n)).replace("REPLACETIME",stamp).replace("REPLACEXUID",xuid).replace("REPLACESESSIONGUID",session);
    if(body.matches("(?s).*REPLACE[A-Z0-9_]+.*"))throw new Exception("Unresolved event placeholder.");JSONObject base=new JSONObject(body).getJSONObject("data").getJSONObject("baseData");if(!base.optString("titleId").equals(title))throw new Exception("Wrong title in mapping.");uuid(base.getString("serviceConfigId"));result.add(new JSONObject(body).toString());
   }return result;
  }
  static void collectorAck(String body)throws Exception{if(body.isEmpty())return;JSONObject j=new JSONObject(body);Object fail=j.opt("TokenCrackingFailure");if((fail!=null&&fail!=JSONObject.NULL&&!Boolean.FALSE.equals(fail))||j.optInt("rej",0)>0||(j.has("acc")&&j.optInt("acc",0)==0))throw new Exception("Collector rejected the event; refresh your event token.");JSONObject efi=j.optJSONObject("efi");if(efi!=null)for(Iterator<String> it=efi.keys();it.hasNext();){Object v=efi.get(it.next());if("all".equals(v)||(v instanceof JSONArray&&((JSONArray)v).length()>0))throw new Exception("Collector rejected the event.");}}
+ // Diagnostics only: sandbox/title/device claims from the authorization JWT
+ // payload, decoded locally. Never includes token, user hash or XUID.
+ static String tokenClaimsLine(String authorization,String profile){
+  JSONObject payload=new JSONObject();
+  try{String jwt=authorization.substring(authorization.lastIndexOf(';')+1);String[] parts=jwt.split("\\.",-1);
+   if(parts.length==3)payload=new JSONObject(text(Base64.getUrlDecoder().decode(parts[1])));}catch(Exception ignored){}
+  String expiry="unknown";Object exp=findClaim(payload,"exp");
+  if(exp instanceof Number&&((Number)exp).longValue()>0)expiry=Instant.ofEpochSecond(((Number)exp).longValue()).toString();
+  return "Token claims: profile "+profile+" \u00b7 sbx "+cleanClaim(findClaim(payload,"sbx"))+" \u00b7 tid "+cleanClaim(findClaim(payload,"tid"))+" \u00b7 device "+cleanClaim(findClaim(payload,"dty"))+" "+cleanClaim(findClaim(payload,"dvr"))+" \u00b7 expires "+expiry;
+ }
+ static Object findClaim(Object value,String key){
+  if(value instanceof JSONObject){JSONObject o=(JSONObject)value;if(o.has(key)&&!o.isNull(key))return o.opt(key);
+   for(Iterator<String> it=o.keys();it.hasNext();){Object found=findClaim(o.opt(it.next()),key);if(found!=null)return found;}}
+  else if(value instanceof JSONArray){JSONArray a=(JSONArray)value;for(int i=0;i<a.length();i++){Object found=findClaim(a.opt(i),key);if(found!=null)return found;}}
+  return null;
+ }
+ static String cleanClaim(Object value){
+  if(value==null)return "absent";String text=value instanceof Number?String.valueOf(value):value instanceof String?(String)value:"";
+  String safe=text.replaceAll("[^A-Za-z0-9._-]","");return safe.isEmpty()?"absent":safe.substring(0,Math.min(64,safe.length()));
+ }
  static boolean newer(String a,String b){try{String[] x=a.split("\\."),y=b.split("\\.");if(x.length!=3||y.length!=3)return false;for(int i=0;i<3;i++){int v=Integer.parseInt(x[i]),w=Integer.parseInt(y[i]);if(v!=w)return v>w;}return false;}catch(Exception e){return false;}}
 }
 
