@@ -215,7 +215,7 @@ struct SessionSettingsView: View {
                         Toggle("Stop on failure",isOn:$m.stopOnFailure)
                         Toggle("Notify on unlock failure",isOn:$m.notifyUnlockFailure)
                         Toggle("Notify on completion",isOn:$m.notifyCompletion)
-                        Stepper("New item: \((m.queueDelay / 60).formatted()) min",value:Binding(get:{m.queueDelay / 60},set:{m.queueDelay=$0*60}),in:0...525600,step:1)
+                        Stepper("New item delay: \(Int(m.queueDelay)) sec",value:Binding(get:{m.queueDelay},set:{m.queueDelay=max(30,$0)}),in:30...86400,step:30)
                         Button("Save queue delays") { m.saveQueue() }.disabled(m.running)
                         Text(m.continueQueueInBackground ? "iOS can pause background continuation." : "Queues pause when you leave the app.").font(.caption2).foregroundStyle(.secondary)
                     }

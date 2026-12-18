@@ -608,7 +608,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     }
     func enqueue(_ selected: [Achievement], game: Game) {
         guard !running else { return }; queueTitle = game.id; titleDetails[game.id] = game
-        let items = selected.filter { unavailable($0,game:game) == nil }.map { QueueItem(game:game,achievement:$0,delay:max(0,min(queueDelay,86400))) }
+        let items = selected.filter { unavailable($0,game:game) == nil }.map { QueueItem(game:game,achievement:$0,delay:max(30,min(queueDelay,86400))) }
         offerQueue(items, replaceTitle:false); gameSessionNavigation += 1; selectedTab = 1
     }
     private func offerQueue(_ items: [QueueItem], replaceTitle: Bool) {
@@ -795,6 +795,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         return result.achieved
     }
     func pauseQueue() { if running { backgroundHadFailure = true; if let next = nextAction, let i = queue.firstIndex(where:{ $0.status == "Waiting" }) { queue[i].remainingDelay = max(0,next.timeIntervalSinceNow); _ = saveQueue() } }; queueTask?.cancel(); nextAction = nil; finishSessionIfIdle(); status = "Queue paused." }
+    func clearQueue() { guard !running else { return }; queue.removeAll(); _ = saveQueue(); status = "Queue cleared." }
     func removeCompleted() async {
         guard let account, !running, !busy else { return }; busy = true; defer { busy = false }
         do {
