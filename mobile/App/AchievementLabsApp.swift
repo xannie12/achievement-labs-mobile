@@ -441,7 +441,6 @@ extension SettingsView {
             NavigationLink { LFGView() } label: { Label("Looking for Group",systemImage:"person.3") }
             NavigationLink { IdentityLookupView() } label: { Label("XUID / Gamertag lookup",systemImage:"person.text.rectangle") }
             NavigationLink { StoreConverterView() } label: { Label("Store ID converter",systemImage:"arrow.left.arrow.right") }
-            NavigationLink { SocialCleanupView() } label: { Label("Friends and followers",systemImage:"person.2") }
             NavigationLink { TitleListExtractorView() } label: { Label("Title ID list",systemImage:"list.number") }
         }
     }
