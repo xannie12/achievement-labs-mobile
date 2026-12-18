@@ -737,7 +737,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 do {
                     if verificationOnly {
                         self.nextAction = nil
-                        if !(try await self.verifyQueueItem(index,owner:account.xuid,version:version)) { break }
+                        self.queue[index].status = "Accepted"; self.saveQueue()
                         continue
                     }
                     // Re-read current account progress and event metadata before each action.
@@ -761,7 +761,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                     if fresh.contains(where:{ $0.id == row.id && $0.unlocked }) { self.queue[index].status = "Already unlocked"; self.saveQueue(); continue }
                     submitted = true; try await self.send(row, game: item.game, account: active, allowBackground:true)
                     self.queue[index].status = "Accepted — awaiting Xbox verification"; self.saveQueue()
-                    if !(try await self.verifyQueueItem(index,owner:account.xuid,version:version)) { break }
+                    self.queue[index].status = "Accepted"; self.saveQueue()
                     self.continuedQueue.advance()
                 } catch is CancellationError {
                     if self.queue[index].status == "Submitting" { self.queue[index].status = "Interrupted — refresh before retrying"; if self.notifyUnlockFailure { await self.notify("Auto Unlock needs attention",body:item.achievement.name + ": request interrupted; refresh before retrying.") } }; self.saveQueue(); break

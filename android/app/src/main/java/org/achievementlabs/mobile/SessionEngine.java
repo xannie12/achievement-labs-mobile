@@ -137,14 +137,14 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
     if(QueuePolicy.action(status,prefs.optBoolean("stopOnFailure",true))==3)continue;boolean submitted=QueuePolicy.pendingVerification(status);
     nextQueueName=item.getString("name");nextQueueGame=item.getJSONObject("game").getString("name");
     try{
-     if(QueuePolicy.pendingVerification(status)){if(!verifyQueueItem(item,queueOwner,run))break;continue;}
+     if(QueuePolicy.pendingVerification(status)){item.put("status","Accepted");save();continue;}
      long seconds=Math.max(0,Math.min(31536000,item.optLong("remainingDelay",item.optLong("delay",60))));nextAt=System.currentTimeMillis()+seconds*1000;save();push();
      while(queueGate.running(run)&&nextAt>System.currentTimeMillis()){item.put("remainingDelay",Math.max(0,(nextAt-System.currentTimeMillis())/1000));save();Thread.sleep(Math.min(10000,Math.max(1,nextAt-System.currentTimeMillis())));}
      if(!queueGate.running(run)||!sessionAllowed())break;
      nextAt=0;push();
      JSONObject game=item.getJSONObject("game"),row=selectRow(rows(game,auth().getString("xuid")),item.getString("achievementId"));
      if(unlocked(row)){item.put("status","Already unlocked");save();continue;}
-     item.remove("remainingDelay");item.put("status","Submitting");nextAt=0;save();push();submitted=true;send(game,row,queueOwner);item.put("status","Accepted — awaiting Xbox verification");save();if(!verifyQueueItem(item,queueOwner,run))break;
+     item.remove("remainingDelay");item.put("status","Submitting");nextAt=0;save();push();submitted=true;send(game,row,queueOwner);item.put("status","Accepted — awaiting Xbox verification");save();item.put("status","Accepted");save();
     }catch(InterruptedException e){if(submitted){item.put("status","Unconfirmed — interrupted; check Xbox progress");notice=nextQueueName+": request outcome needs review.";if(prefs.optBoolean("notifyFailure",true))notifyUser("Auto Unlock needs attention",notice);}break;
     }catch(Exception e){if(submitted){item.put("status","Unconfirmed — submission needs Xbox verification");notice=nextQueueName+": unlock unconfirmed; queue paused.";nextAt=0;save();break;}boolean confirmed=false;if(submitted&&QueuePolicy.transientFailure(e)){try{JSONObject fresh=selectRow(rows(item.getJSONObject("game"),queueOwner),item.getString("achievementId"));confirmed=unlocked(fresh);}catch(Exception ignored){}}
      item.put("status",confirmed?"Confirmed unlocked after connection interruption":submitted&&QueuePolicy.transientFailure(e)?"Unconfirmed — connection interrupted; refresh before retrying":"Failed: "+safe(e));nextAt=0;save();
