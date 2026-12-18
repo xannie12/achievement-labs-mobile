@@ -1048,6 +1048,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             lines.append("Sign-in profile: \(account.loginProfile ?? "Manual / previous beta")")
             lines.append(Tokens.claimsLine(authorization: account.authorization, profile: account.loginProfile ?? "Manual / previous beta"))
             if let authDiag = UserDefaults.standard.string(forKey: "gslAuthDiagnostic") { lines.append(authDiag) }
+            if let socialKeys = UserDefaults.standard.string(forKey: "gslSocialKeys") { lines.append(socialKeys) }
             if account.eventToken.isEmpty { lines.append("Event token: none") }
             else if let expiry = EventTokenLifetime.expiry(account) {
                 lines.append("Event token: expires \(expiry.formatted(date:.abbreviated,time:.shortened))")
