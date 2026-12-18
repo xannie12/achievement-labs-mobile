@@ -16,7 +16,7 @@ struct GameArt: View {
     var body: some View {
         ZStack {
             Color.white.opacity(0.06)
-            if let loaded { Image(uiImage:loaded).resizable().scaledToFill() }
+            if let loaded { if loaded.size.width <= 128 && loaded.size.height <= 128 { Image(uiImage:loaded).resizable().scaledToFit().frame(width:size*0.62,height:size*0.62) } else { Image(uiImage:loaded).resizable().scaledToFill() } }
             else { Image(systemName:"gamecontroller").foregroundStyle(.secondary) }
         }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:8))
         .task(id:url + "|" + String(reloadKey)) {
