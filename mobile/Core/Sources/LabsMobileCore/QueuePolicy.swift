@@ -12,10 +12,10 @@ public enum QueuePolicy {
         ["Already unlocked", "Confirmed", "Skipped by user"].contains { status.hasPrefix($0) }
     }
     public static func next(_ items: [QueueItem], stopOnFailure: Bool) -> QueueDecision {
+        for (index,item) in items.enumerated() where item.status == "Waiting" { return .send(index) }
         for (index,item) in items.enumerated() {
             if pendingVerification(item.status) { return .verify(index) }
             if needsReview(item.status), stopOnFailure { return .review(index) }
-            if item.status == "Waiting" { return .send(index) }
         }
         return .done
     }
