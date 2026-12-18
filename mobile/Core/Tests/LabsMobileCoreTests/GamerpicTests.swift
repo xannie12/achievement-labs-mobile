@@ -31,4 +31,21 @@ final class GamerpicTests:XCTestCase {
         XCTAssertEqual(titles.map(\.name), ["a Game","B Game"])
         XCTAssertEqual(titles[0].pics.count, 2)
     }
+    func testCopyDecisionPrefersTile() throws {
+        let copied = try CopiedGamerpic.decide(gamertag:"tag",settings:["Gamertag":"Real Tag","Xbox360Gamerpic":"584108cf0000123400001234\0","PublicGamerpic":"https://example.com/pic.png","GameDisplayPicRaw":"https://example.com/raw.png"])
+        XCTAssertEqual(copied.gamertag,"Real Tag")
+        XCTAssertEqual(copied.source,.tile("584108cf0000123400001234"))
+        XCTAssertEqual(copied.imageURL,"https://assets.xboxgamer.pics/titles/584108cf/1234.png")
+    }
+    func testCopyDecisionFallsBackToPublicThenRaw() throws {
+        let pub = try CopiedGamerpic.decide(gamertag:"tag",settings:["Xbox360Gamerpic":"","PublicGamerpic":"//example.com/pic.png","GameDisplayPicRaw":"https://example.com/raw.png"])
+        XCTAssertEqual(pub.source,.publicPic("https://example.com/pic.png"))
+        let raw = try CopiedGamerpic.decide(gamertag:"tag",settings:["PublicGamerpic":"","GameDisplayPicRaw":"https://example.com/raw.png"])
+        XCTAssertEqual(raw.source,.publicPic("https://example.com/raw.png"))
+        XCTAssertEqual(raw.gamertag,"tag")
+    }
+    func testCopyDecisionRejectsNoPicAndBadTile() {
+        XCTAssertThrowsError(try CopiedGamerpic.decide(gamertag:"tag",settings:["Gamertag":"tag"]))
+        XCTAssertThrowsError(try CopiedGamerpic.decide(gamertag:"tag",settings:["Xbox360Gamerpic":"not-a-tile","PublicGamerpic":"javascript:alert(1)"]))
+    }
 }

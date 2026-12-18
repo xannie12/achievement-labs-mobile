@@ -69,6 +69,31 @@ final class ServiceRefinementTests: XCTestCase {
         let rows = try await XboxService(session:session).achievements(try Game(["titleId":"7"]),account:Account(authorization:"synthetic-own",xuid:"42",gamertag:"Test"),xuid:"99")
         XCTAssertNotNil(rows.first?.unlockedAt)
     }
+    func testUserStatsList404IsEmptyAndOtherErrorsThrow() async throws {
+        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [LoginProtocol.self]
+        let session = URLSession(configuration:config)
+        defer { session.invalidateAndCancel(); LoginProtocol.handler = nil; LoginProtocol.responseCode = 200 }
+        LoginProtocol.handler = { request in
+            XCTAssertEqual(request.url?.host,"userstats.xboxlive.com")
+            XCTAssertTrue(request.url!.path.hasSuffix("/stats"))
+            return Data()
+        }
+        let api = XboxService(session:session)
+        let account = Account(authorization:"synthetic",xuid:"42",gamertag:"Test")
+        let scid = "93ac0100-efec-488c-af85-e5850ff4b5bd"
+        // No userstats record for the title: empty, rows show Not confirmed.
+        LoginProtocol.responseCode = 404
+        let empty = try await api.userStats(scid:scid,account:account)
+        XCTAssertTrue(empty.isEmpty)
+        // Other failures still surface.
+        LoginProtocol.responseCode = 500
+        do {
+            _ = try await api.userStats(scid:scid,account:account)
+            XCTFail("500 must fail")
+        } catch let error as XboxHTTPFailure {
+            XCTAssertEqual(error.status,500)
+        }
+    }
     func testPresence403IsNotMisreportedAsExpiredLogin() async throws {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [LoginProtocol.self]
         let session = URLSession(configuration:config); defer { session.invalidateAndCancel(); LoginProtocol.handler = nil; LoginProtocol.responseCode = 200 }

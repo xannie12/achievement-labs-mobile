@@ -23,6 +23,13 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try Tokens.normalize("x:XBL3.0 x=123;e30.\(expired).sig", event: true))
         XCTAssertNoThrow(try Tokens.normalize("x:XBL3.0 x=123;a.b.c.d.e", event: true))
     }
+    func testTokenClaimsLineShowsOnlySafeClaims() throws {
+        let line = Tokens.claimsLine(authorization: "XBL3.0 x=hash;eyJhbGciOiAibm9uZSJ9.eyJzYngiOiAiUkVUQUlMIiwgImV4cCI6IDE4OTM0NTYwMDAsICJ4ZGkiOiB7ImR0eSI6ICJpT1MiLCAiZHZyIjogIjAuMC4wIn0sICJ4dGkiOiB7InRpZCI6IDEyMzQ1fSwgInh1aSI6IFt7InhpZCI6ICI5OTkiLCAidWhzIjogInNlY3JldCJ9XX0.sig", profile: "Xbox iOS")
+        XCTAssertTrue(line.contains("profile Xbox iOS")); XCTAssertTrue(line.contains("sbx RETAIL"))
+        XCTAssertTrue(line.contains("tid 12345")); XCTAssertTrue(line.contains("device iOS 0.0.0"))
+        XCTAssertFalse(line.contains("secret")); XCTAssertFalse(line.contains("999")); XCTAssertFalse(line.contains("hash"))
+        XCTAssertTrue(Tokens.claimsLine(authorization: "XBL3.0 x=hash;opaque", profile: "Xbox desktop").contains("sbx absent"))
+    }
     func testCollectorRejection() throws {
         for response in [#"{"acc":0}"#, #"{"acc":1,"rej":1}"#, #"{"efi":{"0":"all"}}"#, #"{"TokenCrackingFailure":true}"#, #"{"efi":{"0":[1]}}"#] {
             XCTAssertThrowsError(try XboxService.validateCollector(Data(response.utf8)))
@@ -39,6 +46,29 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try Catalogue.build(template:template,requests:[[Replacement(target:"MISSING",value:"1")]],title:"7",xuid:"123"))
         XCTAssertThrowsError(try Catalogue.build(template:template,requests:[[op]],title:"7",xuid:"injected"))
     }
+    func testLoopRecipeSendsTotalCountWithFreshSequence() throws {
+        let template = #"{"name":"Unlock","seq":REPLACESEQ,"data":{"baseData":{"titleId":"7","serviceConfigId":"00000000-0000-0000-0000-000000000001","xuid":"REPLACEXUID","id":REPLACEID}}}"#
+        let op = Replacement(target:"REPLACEID",value:"9")
+        let date = Date(timeIntervalSince1970:1_700_000_000)
+        XCTAssertEqual(try Catalogue.build(template:template,requests:[[op]],title:"7",xuid:"123",date:date).count,1)
+        let looped = try Catalogue.build(template:template,requests:[[op]],loop:3,title:"7",xuid:"123",date:date)
+        XCTAssertEqual(looped.count,3)
+        XCTAssertTrue(looped[0].contains(#""seq":1700000000000"#))
+        XCTAssertTrue(looped[2].contains(#""seq":1700000000002"#))
+        // Soda Drinker Pro achievement 8 needs Loop 1323, under the 2,000 cap.
+        XCTAssertEqual(try Catalogue.build(template:template,requests:[[op]],loop:1323,title:"7",xuid:"123",date:date).count,1323)
+        XCTAssertThrowsError(try Catalogue.build(template:template,requests:[[op]],loop:0,title:"7",xuid:"123",date:date))
+        XCTAssertThrowsError(try Catalogue.build(template:template,requests:[[op]],loop:2001,title:"7",xuid:"123",date:date))
+        XCTAssertThrowsError(try Catalogue.build(template:template,requests:[[op],[op]],loop:1001,title:"7",xuid:"123",date:date))
+    }
+    func testUnderConstructionLabelPresentAndAbsent() throws {
+        let flagged = try JSONDecoder().decode(CatalogEntry.self,from:Data(#"{"name":"X","classification":"Partially supported","count":1,"reason":null,"underConstruction":true}"#.utf8))
+        XCTAssertEqual(flagged.underConstruction,true)
+        let plain = try JSONDecoder().decode(CatalogEntry.self,from:Data(#"{"name":"X","classification":"Partially supported","count":1,"reason":null}"#.utf8))
+        XCTAssertNil(plain.underConstruction)
+        XCTAssertEqual(MappingStatus(count:1,classification:"Partially supported",reason:nil,underConstruction:true).displayClassification,"Under Construction")
+        XCTAssertEqual(MappingStatus(count:1,classification:"Partially supported",reason:nil).displayClassification,"Partially supported")
+    }
     func testPayloadBuildStampsChosenDate() throws {
         let template = #"{"name":"Unlock","time":"REPLACETIME","seq":REPLACESEQ,"data":{"baseData":{"titleId":"7","serviceConfigId":"00000000-0000-0000-0000-000000000001","xuid":"REPLACEXUID","id":REPLACEID}}}"#
         let date = Date(timeIntervalSince1970:1_700_000_000)
@@ -52,6 +82,16 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(unknown.complete)
         let complete = try Game(["titleId":"7","achievement":["currentAchievements":2,"totalAchievements":2]])
         XCTAssertTrue(complete.complete)
+        XCTAssertNil(unknown.completionPercent)
+        let scored = try Game(["titleId":"7","achievement":["currentAchievements":1,"totalAchievements":4,"currentGamerscore":250,"totalGamerscore":1000]])
+        XCTAssertEqual(scored.completionPercent, 25)
+        XCTAssertEqual(scored.currentGamerscore, 250)
+        XCTAssertEqual(scored.totalGamerscore, 1000)
+        XCTAssertNil(complete.currentGamerscore)
+        XCTAssertEqual(Playtime.text(hours: 0), "0m")
+        XCTAssertEqual(Playtime.text(hours: 0.75), "45m")
+        XCTAssertEqual(Playtime.text(hours: 12.5), "12h 30m")
+        XCTAssertEqual(Playtime.text(hours: 3), "3h")
     }
     func testLegacyParsingAndEventRequirement() throws {
         let legacy = try Achievement(["id":7,"name":"Test","unlocked":true,"gamerscore":20],legacy:true)

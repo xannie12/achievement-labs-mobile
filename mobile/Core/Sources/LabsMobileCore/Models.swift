@@ -32,13 +32,35 @@ public struct ProfileLookup: Equatable, Identifiable {
 public struct Game: Codable, Identifiable, Hashable {
     public var id: String; public var name: String; public var platforms: [String]
     public var unlocked: Int; public var total: Int; public var image: String; public var lastPlayed: String
+    /// Per-title gamerscore from the title-history achievement decoration,
+    /// when Xbox sends it. Optional so saved queues from older builds,
+    /// which never stored these, still decode.
+    public var currentGamerscore: Int?; public var totalGamerscore: Int?
     public var legacy: Bool { platforms.contains { ["Xbox360", "GFWL"].contains($0) } }
     public var complete: Bool { total > 0 && unlocked == total }
+    public var completionPercent: Int? {
+        guard total > 0 else { return nil }
+        return min(100, Int((Double(unlocked) / Double(total) * 100).rounded()))
+    }
     public init(_ j: [String: Any]) throws {
         id = try JSON.requiredID(j, "titleId"); name = JSON.string(j["name"]); platforms = j["devices"] as? [String] ?? []
         let a = j["achievement"] as? [String: Any] ?? [:]
         unlocked = (a["currentAchievements"] as? Int) ?? 0; total = (a["totalAchievements"] as? Int) ?? 0
+        func score(_ key: String) -> Int? {
+            if let value = a[key] as? Int { return value }
+            return Int(JSON.string(a[key]))
+        }
+        currentGamerscore = score("currentGamerscore"); totalGamerscore = score("totalGamerscore")
         image = Artwork.resolve(j["displayImage"]) ?? Artwork.resolve(j["images"]) ?? ""; lastPlayed = JSON.string((j["titleHistory"] as? [String: Any])?["lastTimePlayed"])
+    }
+}
+/// Time-played display text from the userstats MinutesPlayed value.
+public enum Playtime {
+    public static func text(hours: Double) -> String {
+        let minutes = max(0, Int((hours * 60).rounded()))
+        guard minutes >= 60 else { return "\(minutes)m" }
+        let remainder = minutes % 60
+        return remainder == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h \(remainder)m"
     }
 }
 public struct Achievement: Codable, Identifiable, Hashable {
@@ -105,6 +127,39 @@ public enum Tokens {
         b += String(repeating: "=", count: (4 - b.count % 4) % 4)
         guard let d = Data(base64Encoded: b), let j = try? JSON.object(d), let exp = j["exp"] as? Double else { return }
         guard exp > Date().timeIntervalSince1970 + 60 else { throw LabsError.message("This token has expired. Paste a current token.") }
+    }
+    /// Diagnostics only: sandbox/title/device claims from the authorization
+    /// JWT payload, decoded locally. Never includes the token, user hash,
+    /// XUID or any identity claim.
+    public static func claimsLine(authorization: String, profile: String) -> String {
+        let jwt = authorization.split(separator: ";").last.map(String.init) ?? ""
+        let parts = jwt.split(separator: ".", omittingEmptySubsequences: false)
+        var payload: [String: Any] = [:]
+        if parts.count == 3 {
+            var b = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            b += String(repeating: "=", count: (4 - b.count % 4) % 4)
+            if let d = Data(base64Encoded: b), let j = try? JSON.object(d) { payload = j }
+        }
+        func find(_ key: String, _ value: Any) -> Any? {
+            if let object = value as? [String: Any] {
+                if let found = object[key] { return found }
+                for child in object.values { if let found = find(key, child) { return found } }
+            } else if let array = value as? [Any] {
+                for child in array { if let found = find(key, child) { return found } }
+            }
+            return nil
+        }
+        func clean(_ value: Any?) -> String {
+            guard let value else { return "absent" }
+            let text = (value as? String) ?? (value as? NSNumber).map { $0.stringValue } ?? ""
+            let safe = text.filter { $0.isLetter || $0.isNumber || "._-".contains($0) }
+            return safe.isEmpty ? "absent" : String(safe.prefix(64))
+        }
+        var expiry = "unknown"
+        if let exp = find("exp", payload) as? NSNumber, exp.doubleValue > 0 {
+            expiry = Date(timeIntervalSince1970: exp.doubleValue).formatted(date: .abbreviated, time: .shortened)
+        }
+        return "Token claims: profile \(profile) · sbx \(clean(find("sbx", payload))) · tid \(clean(find("tid", payload))) · device \(clean(find("dty", payload))) \(clean(find("dvr", payload))) · expires \(expiry)"
     }
 }
 
