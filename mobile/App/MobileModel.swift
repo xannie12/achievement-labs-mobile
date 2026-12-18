@@ -794,6 +794,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         if !result.achieved { backgroundHadFailure=true;status="Queue paused: "+item.achievement.name+". "+result.progress+". Resume checks progress without resending." }
         return result.achieved
     }
+    func checkQueueProgress() async { guard account != nil else { return }; status = "Checking queue progress..."; for game in Dictionary(grouping: queue, by: { $0.game.id }).values.compactMap({ $0.first?.game }) { if let loaded = try? await readWithAccount({ try await api.achievements(game,account:$0) }) { for row in loaded where row.unlocked { if let i = queue.firstIndex(where: { $0.id == game.id + "/" + row.id }) { queue[i].status = "Confirmed unlocked" } } } }; _ = saveQueue(); status = "Queue progress checked." }
+    func clearQueue() { guard !running else { return }; queue.removeAll(); _ = saveQueue(); status = "Queue cleared." }
     func pauseQueue() { if running { backgroundHadFailure = true; if let next = nextAction, let i = queue.firstIndex(where:{ $0.status == "Waiting" }) { queue[i].remainingDelay = max(0,next.timeIntervalSinceNow); _ = saveQueue() } }; queueTask?.cancel(); nextAction = nil; finishSessionIfIdle(); status = "Queue paused." }
     func removeCompleted() async {
         guard let account, !running, !busy else { return }; busy = true; defer { busy = false }
