@@ -55,7 +55,7 @@ public struct FollowProfile: Equatable {
 /// limit is a burst of 10 with a sustain of 30, so chunks are small
 /// and spaced.
 public struct SocialCleanup {
-    public static let pageSize = 100
+    public static let pageSize = 1000
     private let service: XboxService
     public init(service: XboxService = XboxService()) { self.service = service }
 

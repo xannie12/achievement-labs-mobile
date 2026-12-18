@@ -295,7 +295,7 @@ struct QueueRow: View {
                     TextField("Seconds",text:$delayText).keyboardType(.decimalPad).submitLabel(.done).focused($delayFocused).onSubmit { confirmDelay() }.multilineTextAlignment(.trailing).disabled(m.running).accessibilityIdentifier("queue-delay-field")
                 }
                 HStack {
-                    if QueuePolicy.needsReview(item.status) { Button(QueuePolicy.pendingVerification(item.status) ? "Check progress" : "Retry") { if QueuePolicy.pendingVerification(item.status) { Task { await m.checkQueueProgress() } } else { m.resetQueueItem(itemID) } }; Button("Skip") { m.skipQueueItem(itemID) }.disabled(m.running || m.busy) }
+                    if true { Button(QueuePolicy.pendingVerification(item.status) ? "Check progress" : "Retry") { if QueuePolicy.pendingVerification(item.status) { Task { await m.checkQueueProgress() } } else { m.resetQueueItem(itemID) } }; Button("Skip") { m.skipQueueItem(itemID) }.disabled(m.running || m.busy) }
                     else if item.status != "Waiting" { Button(QueuePolicy.pendingVerification(item.status) ? "Check progress" : "Reset") { if QueuePolicy.pendingVerification(item.status) { Task { await m.checkQueueProgress() } } else { m.resetQueueItem(itemID) } }.disabled(!QueuePolicy.pendingVerification(item.status) && (m.running || m.busy)) }
                     Spacer(); Button("Remove",role:.destructive) { delayFocused = false; m.editingQueueDelay = false; m.removeQueueItem(itemID) }.disabled(m.running || m.busy)
                 }.font(.caption).buttonStyle(.borderless)

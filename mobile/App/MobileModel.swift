@@ -651,7 +651,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         status = "Saved game queue deleted."
     }
     func checkQueueProgress() async {
-        guard let account else { return }
+        guard let account else { return }; status = "Checking queue progress..."
         for game in Dictionary(grouping: queue, by: { $0.game.id }).values.compactMap({ $0.first?.game }) {
             if let loaded = try? await readWithAccount({ try await api.achievements(game,account:$0) }) {
                 for row in loaded where row.unlocked { if let i = queue.firstIndex(where: { $0.id == game.id + "/" + row.id }) { queue[i].status = "Confirmed unlocked" } }
