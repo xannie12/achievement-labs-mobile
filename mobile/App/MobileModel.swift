@@ -738,7 +738,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                     if verificationOnly {
                         self.nextAction = nil
                         if !(try await self.verifyQueueItem(index,owner:account.xuid,version:version)) { break }
-                        self.continuedQueue.advance(); continue
+                        continue
                     }
                     // Re-read current account progress and event metadata before each action.
                     let current = try await self.readWithAccount { try await self.api.achievements(item.game,account:$0) }
