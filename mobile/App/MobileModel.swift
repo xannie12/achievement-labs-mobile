@@ -164,7 +164,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         let catalogStorage = directory.appendingPathComponent("Catalog", isDirectory: true)
         catalogue = Bundle.main.resourceURL.map { try? Catalogue(folder: $0.appendingPathComponent("Catalogue"), storage: catalogStorage) } ?? nil
         continuedObservation = continuedQueue.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send(); Task { @MainActor [weak self] in self?.updateSessionCard() } }
-        audioObservation = extendedAudio.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send(); Task { @MainActor [weak self] in self?.updateSessionCard() } }
+        audioObservation = extendedAudio.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--storage-self-test") {
             do {
@@ -697,7 +697,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         guard let account, foreground, !running, !busy else { return }
         if case .review(let i) = QueuePolicy.next(queue,stopOnFailure:stopOnFailure) { status = "Review " + queue[i].achievement.name + " before continuing. Use Retry or Skip."; error = status; return }
         guard queue.contains(where:{ $0.status == "Waiting" || QueuePolicy.pendingVerification($0.status) }) else { status = "No waiting achievements. Review failed or unconfirmed items before retrying."; return }
-        running = true; let version = generation; if useExtendedAudio { try? extendedAudio.start(interrupted:{ _ in }) }
+        running = true; let version = generation
         queueTask = Task { [weak self] in
             guard let self else { return }
             defer {
