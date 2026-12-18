@@ -55,9 +55,9 @@ final class Tools {
  static JSONObject socialRawPage(JSONObject account,String list,int skip)throws Exception{
   String base=list.equals("followers")?"https://peoplehub.xboxlive.com/users/me/people/followers"
    :"https://peoplehub.xboxlive.com/users/me/people/social";
-  return Net.xbox(base+"?maxItems="+SOCIAL_PAGE+"&skipItems="+Math.max(0,skip),auth(account),"2","GET",null);}
+  return Net.xbox(base+"?maxItems="+SOCIAL_PAGE+"&startIndex="+Math.max(0,skip)+"&skipItems="+Math.max(0,skip),auth(account),"2","GET",null);}
  static long socialTotal(JSONObject root){
-  for(String key:new String[]{"totalCount","totalPeopleCount","peopleCount","totalItems","count"}){
+  for(String key:new String[]{"totalPeople","totalCount","totalPeopleCount","peopleCount","totalItems","count"}){
    Object v=root.opt(key);
    if(v instanceof Number)return ((Number)v).longValue();
    if(v instanceof String){try{return Long.parseLong((String)v);}catch(Exception ignored){}}}

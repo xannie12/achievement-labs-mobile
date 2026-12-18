@@ -68,7 +68,7 @@ public struct SocialCleanup {
     /// Total-count field names seen across peoplehub-style responses.
     /// Checked in order; absent means unknown, never guessed.
     static func totalCount(in root: [String: Any]) -> Int? {
-        for key in ["totalCount", "totalPeopleCount", "peopleCount", "totalItems", "count"] {
+        for key in ["totalPeople", "totalCount", "totalPeopleCount", "peopleCount", "totalItems", "count"] {
             if let n = root[key] as? NSNumber { return n.intValue }
             if let s = root[key] as? String, let n = Int(s) { return n }
         }
@@ -98,7 +98,7 @@ public struct SocialCleanup {
     /// One page of a list. Friends/following share the social collection,
     /// so a page can filter down to fewer rows than pageSize.
     public func page(of list: SocialList, skip: Int, account: Account) async throws -> SocialPage {
-        let url = "\(baseURL(list))?maxItems=\(Self.pageSize)&skipItems=\(max(0, skip))"
+        let url = "\(baseURL(list))?maxItems=\(Self.pageSize)&startIndex=\(max(0, skip))&skipItems=\(max(0, skip))"
         let root = try JSON.object(try await service.toolRequest(url, account: account))
         let entries = root["people"] as? [[String: Any]] ?? []
         return SocialPage(
