@@ -110,7 +110,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     }()
     let catalogue: Catalogue?
     private var generation = UUID()
-    @AppStorage("continueQueueInBackground") var continueQueueInBackground = true
+    @AppStorage("continueQueueInBackground") var continueQueueInBackground = false
     @Published var transportDiagnostics = ""
     /// Read-only Stats viewer rows. Editing proven not to take (2026-12-16);
     /// write code dormant for a future captured-schema mapping effort.
@@ -145,10 +145,10 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     let continuedQueue = ContinuedQueue()
     private var continuedObservation: AnyCancellable?
     private var audioObservation: AnyCancellable?
-    @AppStorage("useExtendedAudio") var useExtendedAudio = true
+    @AppStorage("useExtendedAudio") var useExtendedAudio = false
     let extendedAudio = ExtendedAudioSession()
     let liveStatus = SessionLiveStatus()
-    var extendedBackgroundAllowed: Bool { useExtendedAudio && extendedAudio.active }
+    var extendedBackgroundAllowed: Bool { useExtendedAudio && extendedAudio.active && (presenceDeadline ?? .distantPast) > Date() }
     var queueBackgroundAllowed: Bool { continueQueueInBackground && running && queueTask?.isCancelled != true && (continuedQueue.active || extendedBackgroundAllowed) }
     var presenceBackgroundAllowed: Bool { presenceRunning && presenceTask?.isCancelled != true && (extendedBackgroundAllowed || (continuedQueue.active && ((continueSpoofInBackground && (presenceDeadline ?? .distantPast) > Date()) || (continueSpoofWithQueue && queueBackgroundAllowed)))) }
     private var queueTask: Task<Void, Never>?
@@ -164,7 +164,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         let catalogStorage = directory.appendingPathComponent("Catalog", isDirectory: true)
         catalogue = Bundle.main.resourceURL.map { try? Catalogue(folder: $0.appendingPathComponent("Catalogue"), storage: catalogStorage) } ?? nil
         continuedObservation = continuedQueue.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send(); Task { @MainActor [weak self] in self?.updateSessionCard() } }
-        audioObservation = extendedAudio.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        audioObservation = extendedAudio.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send(); Task { @MainActor [weak self] in self?.updateSessionCard() } }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--storage-self-test") {
             do {
@@ -650,15 +650,6 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         queue = queueBook.current
         status = "Saved game queue deleted."
     }
-    func checkQueueProgress() async {
-        guard let account else { return }; status = "Checking queue progress..."
-        for game in Dictionary(grouping: queue, by: { $0.game.id }).values.compactMap({ $0.first?.game }) {
-            if let loaded = try? await readWithAccount({ try await api.achievements(game,account:$0) }) {
-                for row in loaded where row.unlocked { if let i = queue.firstIndex(where: { $0.id == game.id + "/" + row.id }) { queue[i].status = "Confirmed unlocked" } }
-            }
-        }
-        _ = saveQueue(); status = "Queue progress checked."
-    }
     func resetQueueItem(_ id: String) {
         guard !running, !busy, let i = queue.firstIndex(where:{ $0.id == id }) else { return }
         queue[i].status = QueuePolicy.pendingVerification(queue[i].status) ? "Unconfirmed — awaiting Xbox verification" : "Waiting"; queue[i].remainingDelay = nil; _ = saveQueue()
@@ -737,8 +728,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                 do {
                     if verificationOnly {
                         self.nextAction = nil
-                        self.queue[index].status = "Accepted"; self.saveQueue()
-                        continue
+                        if !(try await self.verifyQueueItem(index,owner:account.xuid,version:version)) { break }
+                        self.continuedQueue.advance(); continue
                     }
                     // Re-read current account progress and event metadata before each action.
                     let current = try await self.readWithAccount { try await self.api.achievements(item.game,account:$0) }
@@ -761,7 +752,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
                     if fresh.contains(where:{ $0.id == row.id && $0.unlocked }) { self.queue[index].status = "Already unlocked"; self.saveQueue(); continue }
                     submitted = true; try await self.send(row, game: item.game, account: active, allowBackground:true)
                     self.queue[index].status = "Accepted — awaiting Xbox verification"; self.saveQueue()
-                    self.queue[index].status = "Accepted"; self.saveQueue()
+                    if !(try await self.verifyQueueItem(index,owner:account.xuid,version:version)) { break }
                     self.continuedQueue.advance()
                 } catch is CancellationError {
                     if self.queue[index].status == "Submitting" { self.queue[index].status = "Interrupted — refresh before retrying"; if self.notifyUnlockFailure { await self.notify("Auto Unlock needs attention",body:item.achievement.name + ": request interrupted; refresh before retrying.") } }; self.saveQueue(); break
@@ -800,11 +791,10 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         queue[index].status=result.achieved ? "Confirmed unlocked" : "Unconfirmed — "+result.progress
         guard saveQueue() else { throw LabsError.message("Could not save Xbox verification.") }
         updateSessionCard()
-        if !result.achieved { status="Accepted, Xbox confirmation pending: "+item.achievement.name }
-        return true
+        if !result.achieved { backgroundHadFailure=true;status="Queue paused: "+item.achievement.name+". "+result.progress+". Resume checks progress without resending." }
+        return result.achieved
     }
     func pauseQueue() { if running { backgroundHadFailure = true; if let next = nextAction, let i = queue.firstIndex(where:{ $0.status == "Waiting" }) { queue[i].remainingDelay = max(0,next.timeIntervalSinceNow); _ = saveQueue() } }; queueTask?.cancel(); nextAction = nil; finishSessionIfIdle(); status = "Queue paused." }
-    func clearQueue() { guard !running else { return }; queue.removeAll(); _ = saveQueue(); status = "Queue cleared." }
     func removeCompleted() async {
         guard let account, !running, !busy else { return }; busy = true; defer { busy = false }
         do {
@@ -1057,7 +1047,6 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             lines.append("Sign-in profile: \(account.loginProfile ?? "Manual / previous beta")")
             lines.append(Tokens.claimsLine(authorization: account.authorization, profile: account.loginProfile ?? "Manual / previous beta"))
             if let authDiag = UserDefaults.standard.string(forKey: "gslAuthDiagnostic") { lines.append(authDiag) }
-            if let socialKeys = UserDefaults.standard.string(forKey: "gslSocialKeys") { lines.append(socialKeys) }
             if account.eventToken.isEmpty { lines.append("Event token: none") }
             else if let expiry = EventTokenLifetime.expiry(account) {
                 lines.append("Event token: expires \(expiry.formatted(date:.abbreviated,time:.shortened))")
