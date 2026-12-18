@@ -145,10 +145,10 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     let continuedQueue = ContinuedQueue()
     private var continuedObservation: AnyCancellable?
     private var audioObservation: AnyCancellable?
-    @AppStorage("useExtendedAudio") var useExtendedAudio = false
+    @AppStorage("useExtendedAudio") var useExtendedAudio = true
     let extendedAudio = ExtendedAudioSession()
     let liveStatus = SessionLiveStatus()
-    var extendedBackgroundAllowed: Bool { useExtendedAudio && extendedAudio.active && (presenceDeadline ?? .distantPast) > Date() }
+    var extendedBackgroundAllowed: Bool { useExtendedAudio && extendedAudio.active }
     var queueBackgroundAllowed: Bool { continueQueueInBackground && running && queueTask?.isCancelled != true && (continuedQueue.active || extendedBackgroundAllowed) }
     var presenceBackgroundAllowed: Bool { presenceRunning && presenceTask?.isCancelled != true && (extendedBackgroundAllowed || (continuedQueue.active && ((continueSpoofInBackground && (presenceDeadline ?? .distantPast) > Date()) || (continueSpoofWithQueue && queueBackgroundAllowed)))) }
     private var queueTask: Task<Void, Never>?
