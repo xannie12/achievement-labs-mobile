@@ -110,7 +110,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     }()
     let catalogue: Catalogue?
     private var generation = UUID()
-    @AppStorage("continueQueueInBackground") var continueQueueInBackground = false
+    @AppStorage("continueQueueInBackground") var continueQueueInBackground = true
     @Published var transportDiagnostics = ""
     /// Read-only Stats viewer rows. Editing proven not to take (2026-12-16);
     /// write code dormant for a future captured-schema mapping effort.
