@@ -800,8 +800,8 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         queue[index].status=result.achieved ? "Confirmed unlocked" : "Unconfirmed — "+result.progress
         guard saveQueue() else { throw LabsError.message("Could not save Xbox verification.") }
         updateSessionCard()
-        if !result.achieved { backgroundHadFailure=true;status="Queue paused: "+item.achievement.name+". "+result.progress+". Resume checks progress without resending." }
-        return result.achieved
+        if !result.achieved { status="Accepted, Xbox confirmation pending: "+item.achievement.name }
+        return true
     }
     func pauseQueue() { if running { backgroundHadFailure = true; if let next = nextAction, let i = queue.firstIndex(where:{ $0.status == "Waiting" }) { queue[i].remainingDelay = max(0,next.timeIntervalSinceNow); _ = saveQueue() } }; queueTask?.cancel(); nextAction = nil; finishSessionIfIdle(); status = "Queue paused." }
     func clearQueue() { guard !running else { return }; queue.removeAll(); _ = saveQueue(); status = "Queue cleared." }
