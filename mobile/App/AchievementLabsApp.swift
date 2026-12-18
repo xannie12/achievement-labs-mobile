@@ -273,10 +273,10 @@ struct QueueRow: View {
     @FocusState private var delayFocused: Bool
     @State private var delayText = ""
     private var item: QueueItem? { m.queue.first { $0.id == itemID } }
-    private func loadDelay() { if let item { delayText = (item.delay / 60).formatted(.number.precision(.fractionLength(0...4)).grouping(.never)) } }
+    private func loadDelay() { if let item { delayText = item.delay.formatted(.number.precision(.fractionLength(0...4)).grouping(.never)) } }
     private func confirmDelay() {
         guard item != nil, !m.running else { delayFocused = false; m.editingQueueDelay = false; return }
-        guard let seconds = QueueDelayInput.seconds(delayText) else { m.error = "Enter a valid delay from 0 to 525600 minutes."; return }
+        guard let seconds = QueueDelayInput.seconds(delayText) else { m.error = "Enter a valid delay, minimum 30 seconds."; return }
         m.editQueueItem(itemID,seconds:seconds); delayFocused = false; m.editingQueueDelay = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
     }
@@ -291,8 +291,8 @@ struct QueueRow: View {
                 Text(item.status).font(.caption2).foregroundStyle((item.status == "Already unlocked" || item.status.hasPrefix("Confirmed")) ? .green : .secondary)
                 if let source = item.referenceGamertag, let date = item.referenceDate { Text(source + " · " + date.formatted(date:.abbreviated,time:.shortened)).font(.caption2).foregroundStyle(.secondary) }
                 HStack {
-                    Text("Delay (minutes)").font(.caption)
-                    TextField("Minutes",text:$delayText).keyboardType(.decimalPad).submitLabel(.done).focused($delayFocused).onSubmit { confirmDelay() }.multilineTextAlignment(.trailing).disabled(m.running).accessibilityIdentifier("queue-delay-field")
+                    Text("Delay (seconds)").font(.caption)
+                    TextField("Seconds",text:$delayText).keyboardType(.decimalPad).submitLabel(.done).focused($delayFocused).onSubmit { confirmDelay() }.multilineTextAlignment(.trailing).disabled(m.running).accessibilityIdentifier("queue-delay-field")
                 }
                 HStack {
                     if QueuePolicy.needsReview(item.status) { Button(QueuePolicy.pendingVerification(item.status) ? "Check progress" : "Retry") { m.resetQueueItem(itemID) }.disabled(m.running || m.busy); Button("Skip") { m.skipQueueItem(itemID) }.disabled(m.running || m.busy) }
