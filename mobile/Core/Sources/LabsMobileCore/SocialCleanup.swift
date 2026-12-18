@@ -102,7 +102,7 @@ public struct SocialCleanup {
         let url = "\(baseURL(list))?maxItems=\(Self.pageSize)&startIndex=\(max(0, skip))&skipItems=\(max(0, skip))" + (skip > 0 && !token.isEmpty ? "&continuationToken=\(token.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? token)" : "")
         let root = try JSON.object(try await service.toolRequest(url, account: account))
         let entries = root["people"] as? [[String: Any]] ?? []
-        UserDefaults.standard.set("peoplehub keys: \(root.keys.sorted().joined(separator: ","))", forKey: "gslSocialKeys")
+        UserDefaults.standard.set("peoplehub keys: \(root.keys.sorted().joined(separator: ",")) summary: \(String(describing: root["recommendationSummary"])) first: \(entries.first?["xuid"] ?? "none") last: \(entries.last?["xuid"] ?? "none")", forKey: "gslSocialKeys")
         if let next = root["continuationToken"] as? String { UserDefaults.standard.set(next, forKey: "gslSocialToken-\(list.rawValue)") }
         return SocialPage(
             people: entries.compactMap { Self.person(from: $0, list: list) },
