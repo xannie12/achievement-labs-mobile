@@ -4,8 +4,9 @@ import CryptoKit
 public enum LoginProfile: String, CaseIterable, Identifiable {
     case desktop = "Xbox desktop"
     case ios = "Xbox iOS"
+    case gamepass = "Xbox Game Pass"
     public var id: String { rawValue }
-    public var clientID: String { self == .desktop ? "000000004424da1f" : "000000004c12ae6f" }
+    public var clientID: String { self == .desktop ? "000000004424da1f" : self == .gamepass ? "000000004c20a908" : "000000004c12ae6f" }
     public var deviceType: String { self == .desktop ? "Win32" : "iOS" }
 }
 /// Uses existing public OAuth profiles and their registered desktop redirect.
