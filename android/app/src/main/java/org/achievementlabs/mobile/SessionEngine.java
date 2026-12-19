@@ -284,6 +284,10 @@ try{preview=BuildConfig.DEBUG&&previewMode;previewPage=startPage;vault=new Vault
    case "setGamerpic":return Tools.setGamerpic(auth(),p.getString("title"),p.getString("pic"));
    case "gamerpicLookup":return Tools.gamerpicLookup(auth(),p.getString("gamertag"));
    case "copyGamerpic":return Tools.copyGamerpic(auth(),p.getString("gamertag"));
+   case "profileLoad":return Tools.profileText(auth());
+   case "profileSave":return Tools.profileSave(auth(),p.optString("bio"),p.optString("location"));
+   case "profilePreview":return Tools.copiedProfile(auth(),p.getString("gamertag"));
+   case "profileCopy":return Tools.copyProfile(auth(),p.getString("gamertag"));
    case "identityLookup":return Tools.identityLookup(auth(),p.getString("query"));
    case "storeConvert":return Tools.storeConvert(p.getString("query"),p.optBoolean("byProduct",true));
    case "followSearch":return Tools.followSearch(auth(),p.getString("gamertag"));

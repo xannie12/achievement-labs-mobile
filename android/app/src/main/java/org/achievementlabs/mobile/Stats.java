@@ -454,11 +454,34 @@ final class Stats {
 
  // ---- load --------------------------------------------------------------
 
+ JSONObject titleHubLoad(JSONObject account,String title)throws Exception{
+  Map<String,String> values=new LinkedHashMap<>(),types=new HashMap<>(),originals=new HashMap<>();
+  String scid="";
+  try{scid=titleHubStats(account,title,values,types,originals);}
+  catch(Exception e){
+   return new JSONObject().put("supported",false).put("title",title)
+    .put("diagnostics","Stats discovery failed for Title "+title+". "+e.getMessage());}
+  JSONArray rows=new JSONArray();
+  List<String> keys=new ArrayList<>(values.keySet());
+  Collections.sort(keys);
+  for(String key:keys){
+   String name=originals.containsKey(key)?originals.get(key):key;
+   rows.put(row(name,"",types.get(key),values.get(key),"",false));
+  }
+  if(rows.length()==0)return new JSONObject().put("supported",false).put("title",title);
+  return new JSONObject().put("supported",true).put("title",title)
+   .put("mode","title").put("stats",rows).put("error","")
+   .put("diagnostics","Stats refresh: returned "+values.size()+" values, matched "
+    +rows.length()+" of "+rows.length()+" rows for Title "+title+".");
+ }
+
  JSONObject load(JSONObject account,String title,boolean force)throws Exception{
-  JSONObject entry=entry(title,force);
-  if(entry==null)return new JSONObject().put("supported",false).put("title",title);
+  JSONObject entry;
+  try{entry=entry(title,force);}
+  catch(Exception e){return titleHubLoad(account,title);}
+  if(entry==null)return titleHubLoad(account,title);
   JSONObject stats=statsBlock(bundle(title,entry));
-  if(stats==null)return new JSONObject().put("supported",false).put("title",title);
+  if(stats==null)return titleHubLoad(account,title);
   String catalogScid=scid(stats),mode=mode(stats);
   JSONObject definitions=definitions(stats);
   List<String> definitionNames=new ArrayList<>();
@@ -482,12 +505,21 @@ final class Stats {
     if(hasRequests(definitions.optJSONObject(name)))names.add(name);
    }
    Collections.sort(names,String.CASE_INSENSITIVE_ORDER);
+   Set<String> seen=new HashSet<>();
    for(String name:names){
     JSONObject d=definitions.getJSONObject(name);
+    seen.add(normalizedKey(name));
     rows.put(row(name,d.optString("DisplayName"),d.optString("Type"),
      currentFor(name,d,values),suggested(d),true));
    }
-   if(rows.length()==0)return new JSONObject().put("supported",false).put("title",title);
+   List<String> extra=new ArrayList<>(values.keySet());
+   Collections.sort(extra);
+   for(String key:extra){
+    if(seen.contains(key))continue;
+    String name=originals.containsKey(key)?originals.get(key):key;
+    rows.put(row(name,"",types.get(key),values.get(key),"",false));
+   }
+   if(rows.length()==0)return titleHubLoad(account,title);
   }else{
    Set<String> seen=new HashSet<>();
    // Catalog definitions first, matched against every source.

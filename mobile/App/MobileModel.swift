@@ -1320,7 +1320,7 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
     /// reason is kept for Settings, then Diagnostics.
     func loadStats(_ game: Game) async {
         guard let account, JSON.numeric(game.id), !statsWriting else { return }
-        if statsTitleID == game.id, statsBundle != nil { seedPendingFromLastWrite(); applyPendingStatSubmissions(to:&statsRows,xuid:account.xuid); return }
+        if statsTitleID == game.id, statsBundle != nil || !statsRows.isEmpty { seedPendingFromLastWrite(); applyPendingStatSubmissions(to:&statsRows,xuid:account.xuid); return }
         let token = UUID(); statsLoadToken = token; let version = generation
         statsLoading = true; statsStatus = ""
         defer { if statsLoadToken == token { statsLoading = false } }
@@ -1329,14 +1329,12 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             let manifest = try await loadStatsManifest()
             guard current() else { return }
             guard let entry = manifest.entries[game.id] else {
-                statsRows = []; statsBundle = nil; statsTitleID = game.id; return
+                await loadTitleHubStats(titleId: game.id, name: game.name, account: account, token: token, version: version); return
             }
             let bundle = try await loadStatsBundle(game, entry: entry)
             guard current() else { return }
             guard let mode = bundle.writeMode else {
-                statsRows = []; statsBundle = nil; statsTitleID = game.id
-                statsDiagnostics = "Stats catalog lists \(game.name) without editable stats."
-                return
+                await loadTitleHubStats(titleId: game.id, name: game.name, account: account, token: token, version: version); return
             }
             var discovered: [UserStatValue] = []
             var resolvedScid = bundle.serviceConfigId
@@ -1350,6 +1348,11 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
             var rows: [StatEditorRow]
             if mode == .event {
                 rows = bundle.eventStats.map { StatEditorRow(titleId: game.id, definition: $0, currentValue: StatsCatalog.currentValue(for: $0, in: discovered), mode: .event, serviceConfigId: resolvedScid) }
+                let known = Set(rows.map { StatsCatalog.normalizedStatKey($0.definition.name) })
+                for stat in discovered where !known.contains(StatsCatalog.normalizedStatKey(stat.name)) {
+                    let definition = StatDefinition(name: stat.name, displayName: stat.name, type: StatValueType(raw: stat.type) == .unknown ? StatValueType.inferred(fromCurrent: stat.value) : StatValueType(raw: stat.type))
+                    rows.append(StatEditorRow(titleId: game.id, definition: definition, currentValue: stat.value, mode: .event, serviceConfigId: resolvedScid))
+                }
             } else {
                 rows = bundle.stats.map { StatEditorRow(titleId: game.id, definition: $0, currentValue: StatsCatalog.currentValue(for: $0, in: discovered), mode: .title, serviceConfigId: resolvedScid) }
                 let known = Set(rows.map { StatsCatalog.normalizedStatKey($0.definition.name) })
@@ -1376,14 +1379,45 @@ final class NotificationPresentation: NSObject, UNUserNotificationCenterDelegate
         } catch is CancellationError { return
         } catch {
             guard current(), !Task.isCancelled else { return }
-            statsRows = []; statsBundle = nil
-            rememberTransport(error)
-            statsDiagnostics = "Stats catalog load failed for \(game.name). " + error.localizedDescription
+            await loadTitleHubStats(titleId: game.id, name: game.name, account: account, token: token, version: version)
+            if statsRows.isEmpty {
+                rememberTransport(error)
+                statsDiagnostics = "Stats catalog load failed for \(game.name). " + error.localizedDescription
+            }
+        }
+    }
+    private func loadTitleHubStats(titleId: String, name: String, account: Account, token: UUID, version: UUID) async {
+        func current() -> Bool { statsLoadToken == token && version == generation && self.account?.xuid == account.xuid }
+        do {
+            let hub = try await readWithAccount { try await api.titleHubStats(titleId: titleId, account: $0) }
+            guard current() else { return }
+            var rows: [StatEditorRow] = []
+            var seen = Set<String>()
+            for stat in hub.values where seen.insert(StatsCatalog.normalizedStatKey(stat.name)).inserted {
+                let definition = StatDefinition(name: stat.name, displayName: stat.name, type: StatValueType(raw: stat.type) == .unknown ? StatValueType.inferred(fromCurrent: stat.value) : StatValueType(raw: stat.type))
+                rows.append(StatEditorRow(titleId: titleId, definition: definition, currentValue: stat.value, mode: .title, serviceConfigId: hub.serviceConfigId))
+            }
+            rows.sort { $0.definition.displayName.localizedStandardCompare($1.definition.displayName) == .orderedAscending }
+            applyPendingStatSubmissions(to:&rows,xuid:account.xuid)
+            statsBundle = nil; statsServiceConfigId = hub.serviceConfigId; statsRows = rows; statsTitleID = titleId
+            statsDiagnostics = "Stats refresh: returned \(hub.values.count) values, matched \(rows.count) of \(rows.count) rows for Title \(titleId)."
+        } catch is CancellationError { return
+        } catch {
+            guard current(), !Task.isCancelled else { return }
+            statsRows = []; statsBundle = nil; statsTitleID = titleId
+            statsDiagnostics = "Stats discovery failed for \(name). " + error.localizedDescription
         }
     }
     /// Re-reads current values for the loaded title from all sources.
     func refreshStats() async {
-        guard let account, !statsLoading, !statsWriting, let bundle = statsBundle else { return }
+        guard let account, !statsLoading, !statsWriting, !statsTitleID.isEmpty else { return }
+        guard let bundle = statsBundle else {
+            let token = UUID(); statsLoadToken = token; let version = generation
+            statsLoading = true; defer { if statsLoadToken == token { statsLoading = false } }
+            await loadTitleHubStats(titleId: statsTitleID, name: statsTitleID, account: account, token: token, version: version)
+            if !statsRows.isEmpty { statsStatus = "Values refreshed." }
+            return
+        }
         let token = UUID(); statsLoadToken = token; let version = generation; let title = statsTitleID
         statsLoading = true; defer { if statsLoadToken == token { statsLoading = false } }
         do {

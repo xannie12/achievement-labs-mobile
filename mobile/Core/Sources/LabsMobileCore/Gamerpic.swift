@@ -69,6 +69,16 @@ public enum GamerpicCatalog {
 
 /// Another profile's current picture, resolved to the write that copies it:
 /// a 360 tile when the profile has one, otherwise its public picture URL.
+public struct CopiedProfile: Equatable {
+    public var gamertag: String
+    public var bio: String
+    public var location: String
+    public var gamerpic: CopiedGamerpic?
+    public init(gamertag: String, bio: String, location: String, gamerpic: CopiedGamerpic?) {
+        self.gamertag = gamertag; self.bio = bio; self.location = location; self.gamerpic = gamerpic
+    }
+}
+
 public struct CopiedGamerpic: Equatable {
     public enum Source: Equatable {
         case tile(String)

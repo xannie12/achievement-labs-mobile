@@ -439,6 +439,7 @@ extension SettingsView {
     @ViewBuilder var toolsSettings: some View {
         Section("Xbox tools") {
             NavigationLink { LFGView() } label: { Label("Looking for Group",systemImage:"person.3") }
+            NavigationLink { ProfileEditorView() } label: { Label("Profile Editor",systemImage:"person.crop.rectangle") }
             NavigationLink { IdentityLookupView() } label: { Label("XUID / Gamertag lookup",systemImage:"person.text.rectangle") }
             NavigationLink { StoreConverterView() } label: { Label("Store ID converter",systemImage:"arrow.left.arrow.right") }
             NavigationLink { TitleListExtractorView() } label: { Label("Title ID list",systemImage:"list.number") }

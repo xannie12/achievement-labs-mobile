@@ -57,6 +57,86 @@ struct IdentityLookupView: View {
     }
 }
 
+struct ProfileEditorView: View {
+    @EnvironmentObject var m: MobileModel
+    @State private var bio = ""
+    @State private var location = ""
+    @State private var loaded = false
+    @State private var working = false
+    @State private var status = ""
+    @State private var copyTag = ""
+    @State private var copyPreview: CopiedProfile?
+    var body: some View {
+        Form {
+            Section("Bio") {
+                TextEditor(text: $bio).font(.body.monospaced()).frame(minHeight: 160)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Text("\(bio.count) / 1000 characters").font(.caption).foregroundStyle(bio.count > 1000 ? .red : .secondary)
+            }
+            Section("Location") {
+                TextField("Location", text: $location).font(.body.monospaced())
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Text("\(location.count) characters").font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Button("Save profile") {
+                    working = true; status = ""
+                    Task {
+                        let text = (bio, location)
+                        if await m.runTool({ account, api in try await api.setProfileText(account, bio: text.0, location: text.1) }) != nil {
+                            status = "Profile saved. It can take a little while to show everywhere."
+                        }
+                        working = false
+                    }
+                }.disabled(!loaded || working || bio.count > 1000 || m.account == nil)
+                if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
+            }
+            Section("Copy profile") {
+                TextField("Gamertag", text: $copyTag).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Preview") {
+                    working = true; status = ""; copyPreview = nil
+                    Task {
+                        copyPreview = await m.runTool { account, api in try await api.copiedProfile(gamertag: copyTag, account: account) }
+                        working = false
+                    }
+                }.disabled(copyTag.isEmpty || working || m.account == nil)
+                if let preview = copyPreview {
+                    if let pic = preview.gamerpic, let url = URL(string: pic.imageURL) {
+                        HStack(spacing: 12) {
+                            AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.2) }
+                                .frame(width: 56, height: 56).clipShape(Circle())
+                            Text(preview.gamertag).font(.headline)
+                        }
+                    } else {
+                        Text(preview.gamertag).font(.headline)
+                        Text("No gamerpic found. Bio and location only.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if !preview.bio.isEmpty { Text(preview.bio).font(.caption.monospaced()).textSelection(.enabled) }
+                    if !preview.location.isEmpty { Text("Location: " + preview.location).font(.caption.monospaced()).textSelection(.enabled) }
+                    if preview.bio.isEmpty && preview.location.isEmpty { Text("That profile has no bio or location.").font(.caption).foregroundStyle(.secondary) }
+                    Button("Copy to my profile") {
+                        working = true; status = ""
+                        Task {
+                            if await m.runTool({ account, api in try await api.applyCopiedProfile(account, profile: preview) }) != nil {
+                                bio = preview.bio; location = preview.location; loaded = true
+                                status = "Profile copied from " + preview.gamertag + ". It can take a little while to show everywhere."
+                            }
+                            working = false
+                        }
+                    }.disabled(working || m.account == nil)
+                }
+            }
+            if m.account == nil { Section { Text("Sign in first.").font(.caption).foregroundStyle(.secondary) } }
+        }.navigationTitle("Profile Editor").navigationBarTitleDisplayMode(.inline).labsPage()
+        .task {
+            guard m.account != nil, !loaded else { return }
+            if let text = await m.runTool({ account, api in try await api.profileText(account) }) {
+                bio = text.bio; location = text.location; loaded = true
+            }
+        }
+    }
+}
+
 struct StoreConverterView: View {
     @State private var productID = ""
     @State private var titleID = ""

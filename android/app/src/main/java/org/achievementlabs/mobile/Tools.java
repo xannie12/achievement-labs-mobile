@@ -346,6 +346,69 @@ final class Tools {
   }
   return new JSONObject().put("message","Gamerpic set. It can take a little while to show everywhere.");
  }
+ static Map<String,String> profileSettings(JSONObject account,String user,String settings)throws Exception{
+  JSONObject root;
+  try{root=Net.xbox("https://profile.xboxlive.com/users/"+user+"/profile/settings?settings="+settings,auth(account),"2","GET",null);}
+  catch(Net.HttpFailure e){
+   if(e.status==403)throw new Exception("That profile is private.");
+   throw e;}
+  JSONArray users=root.optJSONArray("profileUsers");
+  if(users==null||users.length()==0)throw new Exception("Xbox did not return profile data.");
+  Map<String,String> out=new HashMap<>();
+  JSONArray rows=users.getJSONObject(0).optJSONArray("settings");
+  if(rows!=null)for(int i=0;i<rows.length();i++){
+   JSONObject row=rows.getJSONObject(i);
+   out.put(row.optString("id"),row.isNull("value")?"":row.optString("value"));}
+  return out;
+ }
+ static JSONObject profileText(JSONObject account)throws Exception{
+  Map<String,String> settings=profileSettings(account,"me","Bio,Location");
+  return new JSONObject().put("bio",settings.getOrDefault("Bio",""))
+   .put("location",settings.getOrDefault("Location",""));
+ }
+ static void saveProfileText(JSONObject account,String bio,String location)throws Exception{
+  String batch="https://profile.xboxlive.com/users/me/profile/settings/batch";
+  Net.xbox(batch,auth(account),"2","POST",
+   new JSONObject().put("settings",new JSONArray().put(new JSONObject().put("userSetting",
+    new JSONObject().put("id","Bio").put("value",bio)))));
+  Net.xbox(batch,auth(account),"2","POST",
+   new JSONObject().put("settings",new JSONArray().put(new JSONObject().put("userSetting",
+    new JSONObject().put("id","Location").put("value",location)))));
+ }
+ static JSONObject profileSave(JSONObject account,String bio,String location)throws Exception{
+  saveProfileText(account,bio,location);
+  return new JSONObject().put("bio",bio).put("location",location)
+   .put("message","Profile saved. It can take a little while to show everywhere.");
+ }
+ static JSONObject copiedProfile(JSONObject account,String gamertag)throws Exception{
+  String tag=gamertag.trim();
+  if(tag.isEmpty()||tag.length()>64)throw new Exception("Enter a gamertag.");
+  String query="Gamertag,Bio,Location,GameDisplayPicRaw,Xbox360Gamerpic,PublicGamerpic";
+  Map<String,String> settings;
+  try{settings=profileSettings(account,"gt("+Net.enc(tag)+")",query);}
+  catch(Exception e){
+   if(e.getMessage()!=null&&e.getMessage().contains("private"))throw e;
+   try{settings=profileSettings(account,"xuid("+avatarXuid(account,tag)+")",query);}
+   catch(Exception f){
+    if(f.getMessage()!=null&&f.getMessage().contains("private"))throw f;
+    throw new Exception("Gamertag not found.");}}
+  String name=settings.getOrDefault("Gamertag","").trim();
+  JSONObject out=new JSONObject().put("gamertag",name.isEmpty()?tag:name)
+   .put("bio",settings.getOrDefault("Bio",""))
+   .put("location",settings.getOrDefault("Location",""));
+  try{
+   JSONObject pic=copiedDecision(tag,settings);
+   out.put("image",pic.getString("image")).put("kind",pic.getString("kind"));
+  }catch(Exception ignored){}
+  return out;
+ }
+ static JSONObject copyProfile(JSONObject account,String gamertag)throws Exception{
+  JSONObject found=copiedProfile(account,gamertag);
+  saveProfileText(account,found.getString("bio"),found.getString("location"));
+  if(found.has("kind"))copyGamerpic(account,found.getString("gamertag"));
+  return found.put("message","Profile copied from "+found.getString("gamertag")
+   +". It can take a little while to show everywhere.");
+ }
  static JSONObject setGamerpic(JSONObject account,String title,String pic)throws Exception{
   String key=tileKey(title,pic);
   Net.xbox("https://profile.xboxlive.com/users/me/profile/settings/batch",auth(account),"2","POST",

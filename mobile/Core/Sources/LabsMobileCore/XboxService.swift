@@ -159,6 +159,60 @@ public struct XboxService {
         _ = try await request("https://profile.xboxlive.com/users/me/profile/settings/batch", authorization: account.authorization, method: "POST", body: ["settings": [["userSetting": ["id": "PublicGamerpic", "value": url]]]])
         _ = try await request("https://profile.xboxlive.com/users/me/profile/settings/batch", authorization: account.authorization, method: "POST", body: ["settings": [["userSetting": ["id": "Xbox360Gamerpic", "value": ""]]]])
     }
+    public func profileText(_ account: Account) async throws -> (bio: String, location: String) {
+        let data = try await request("https://profile.xboxlive.com/users/me/profile/settings?settings=Bio,Location", authorization: account.authorization)
+        guard let profile = (try JSON.object(data)["profileUsers"] as? [[String: Any]])?.first else { throw LabsError.message("Xbox did not return profile data.") }
+        var settings: [String: String] = [:]
+        for row in profile["settings"] as? [[String: Any]] ?? [] {
+            settings[JSON.string(row["id"])] = JSON.string(row["value"])
+        }
+        return (settings["Bio"] ?? "", settings["Location"] ?? "")
+    }
+    public func setProfileText(_ account: Account, bio: String, location: String) async throws {
+        _ = try await request("https://profile.xboxlive.com/users/me/profile/settings/batch", authorization: account.authorization, method: "POST", body: ["settings": [["userSetting": ["id": "Bio", "value": bio]]]])
+        _ = try await request("https://profile.xboxlive.com/users/me/profile/settings/batch", authorization: account.authorization, method: "POST", body: ["settings": [["userSetting": ["id": "Location", "value": location]]]])
+    }
+    public func copiedProfile(gamertag: String, account: Account) async throws -> CopiedProfile {
+        let tag = gamertag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tag.isEmpty, tag.count <= 64 else { throw LabsError.message("Enter a gamertag.") }
+        let encoded = tag.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        let settingsQuery = "settings=Gamertag,Bio,Location,GameDisplayPicRaw,Xbox360Gamerpic,PublicGamerpic"
+        let data: Data
+        do {
+            data = try await request("https://profile.xboxlive.com/users/gt(\(encoded))/profile/settings?\(settingsQuery)", authorization: account.authorization)
+        } catch let error as XboxHTTPFailure where error.status == 403 {
+            throw LabsError.message("That profile is private.")
+        } catch {
+            guard let xuid = try? await avatarXuid(gamertag: tag, account: account) else {
+                throw LabsError.message("Gamertag not found.")
+            }
+            do {
+                data = try await request("https://profile.xboxlive.com/users/xuid(\(xuid))/profile/settings?\(settingsQuery)", authorization: account.authorization)
+            } catch let error as XboxHTTPFailure where error.status == 403 {
+                throw LabsError.message("That profile is private.")
+            } catch {
+                throw LabsError.message("Gamertag not found.")
+            }
+        }
+        guard let profile = (try JSON.object(data)["profileUsers"] as? [[String: Any]])?.first else { throw LabsError.message("Gamertag not found.") }
+        var settings: [String: String] = [:]
+        for row in profile["settings"] as? [[String: Any]] ?? [] {
+            settings[JSON.string(row["id"])] = JSON.string(row["value"])
+        }
+        let name = settings["Gamertag"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return CopiedProfile(gamertag: (name?.isEmpty == false) ? name! : tag,
+                             bio: settings["Bio"] ?? "", location: settings["Location"] ?? "",
+                             gamerpic: try? CopiedGamerpic.decide(gamertag: tag, settings: settings))
+    }
+    public func applyCopiedProfile(_ account: Account, profile: CopiedProfile) async throws {
+        try await setProfileText(account, bio: profile.bio, location: profile.location)
+        if let pic = profile.gamerpic {
+            switch pic.source {
+            case .tile(let key): try await setXbox360Gamerpic(account, tileKey: key)
+            case .publicPic(let url): try await setPublicGamerpic(account, url: url)
+            }
+        }
+    }
     public func games(_ account: Account) async throws -> [Game] {
         guard JSON.numeric(account.xuid) else { throw LabsError.message("Invalid account.") }
         let data = try await request("https://titlehub.xboxlive.com/users/xuid(\(account.xuid))/titles/titleHistory/decoration/TitleHistory,Achievement,detail,scid?maxItems=10000", authorization: account.authorization)
