@@ -6,8 +6,8 @@ final class QueueVerification {
  interface Sleeper { void sleep(long millis) throws InterruptedException; }
  static final class Result {final boolean confirmed;final String progress;Result(boolean c,String p){confirmed=c;progress=p;}}
  static Result verify(Reader read,BooleanSupplier allowed,Sleeper sleep)throws Exception{
-  String progress="Xbox progress unavailable";long end=System.nanoTime()+45_000_000_000L;
-  for(long wait:new long[]{0,2000,4000,8000,12000}){
+  String progress="Xbox progress unavailable";long end=System.nanoTime()+10_000_000_000L;
+  for(long wait:new long[]{0,2000,4000}){
    if(Thread.currentThread().isInterrupted()||!allowed.getAsBoolean())throw new InterruptedException();
    if(System.nanoTime()>=end)break;
    if(wait>0)sleep.sleep(wait);

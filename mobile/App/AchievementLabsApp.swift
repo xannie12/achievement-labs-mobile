@@ -215,7 +215,7 @@ struct SessionSettingsView: View {
                         Toggle("Stop on failure",isOn:$m.stopOnFailure)
                         Toggle("Notify on unlock failure",isOn:$m.notifyUnlockFailure)
                         Toggle("Notify on completion",isOn:$m.notifyCompletion)
-                        Stepper("New item: \((m.queueDelay / 60).formatted()) min",value:Binding(get:{m.queueDelay / 60},set:{m.queueDelay=$0*60}),in:0...525600,step:1)
+                        Stepper("New item delay: \(Int(m.queueDelay)) sec",value:Binding(get:{m.queueDelay},set:{m.queueDelay=max(30,$0)}),in:30...86400,step:30)
                         Button("Save queue delays") { m.saveQueue() }.disabled(m.running)
                         Text(m.continueQueueInBackground ? "iOS can pause background continuation." : "Queues pause when you leave the app.").font(.caption2).foregroundStyle(.secondary)
                     }
@@ -273,10 +273,10 @@ struct QueueRow: View {
     @FocusState private var delayFocused: Bool
     @State private var delayText = ""
     private var item: QueueItem? { m.queue.first { $0.id == itemID } }
-    private func loadDelay() { if let item { delayText = (item.delay / 60).formatted(.number.precision(.fractionLength(0...4)).grouping(.never)) } }
+    private func loadDelay() { if let item { delayText = item.delay.formatted(.number.precision(.fractionLength(0...4)).grouping(.never)) } }
     private func confirmDelay() {
         guard item != nil, !m.running else { delayFocused = false; m.editingQueueDelay = false; return }
-        guard let seconds = QueueDelayInput.seconds(delayText) else { m.error = "Enter a valid delay from 0 to 525600 minutes."; return }
+        guard let seconds = QueueDelayInput.seconds(delayText) else { m.error = "Enter a valid delay, minimum 30 seconds."; return }
         m.editQueueItem(itemID,seconds:seconds); delayFocused = false; m.editingQueueDelay = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
     }
@@ -291,12 +291,12 @@ struct QueueRow: View {
                 Text(item.status).font(.caption2).foregroundStyle((item.status == "Already unlocked" || item.status.hasPrefix("Confirmed")) ? .green : .secondary)
                 if let source = item.referenceGamertag, let date = item.referenceDate { Text(source + " · " + date.formatted(date:.abbreviated,time:.shortened)).font(.caption2).foregroundStyle(.secondary) }
                 HStack {
-                    Text("Delay (minutes)").font(.caption)
-                    TextField("Minutes",text:$delayText).keyboardType(.decimalPad).submitLabel(.done).focused($delayFocused).onSubmit { confirmDelay() }.multilineTextAlignment(.trailing).disabled(m.running).accessibilityIdentifier("queue-delay-field")
+                    Text("Delay (seconds)").font(.caption)
+                    TextField("Seconds",text:$delayText).keyboardType(.decimalPad).submitLabel(.done).focused($delayFocused).onSubmit { confirmDelay() }.multilineTextAlignment(.trailing).disabled(m.running).accessibilityIdentifier("queue-delay-field")
                 }
                 HStack {
-                    if QueuePolicy.needsReview(item.status) { Button(QueuePolicy.pendingVerification(item.status) ? "Check progress" : "Retry") { m.resetQueueItem(itemID) }.disabled(m.running || m.busy); Button("Skip") { m.skipQueueItem(itemID) }.disabled(m.running || m.busy) }
-                    else if item.status != "Waiting" { Button(QueuePolicy.pendingVerification(item.status) ? "Check progress" : "Reset") { m.resetQueueItem(itemID) }.disabled(m.running || m.busy) }
+                    if true { Button(QueuePolicy.pendingVerification(item.status) ? "Check progress" : "Retry") { if QueuePolicy.pendingVerification(item.status) { Task { await m.checkQueueProgress() } } else { m.resetQueueItem(itemID) } }; Button("Skip") { m.skipQueueItem(itemID) }.disabled(m.running || m.busy) }
+                    else if item.status != "Waiting" { Button(QueuePolicy.pendingVerification(item.status) ? "Check progress" : "Reset") { if QueuePolicy.pendingVerification(item.status) { Task { await m.checkQueueProgress() } } else { m.resetQueueItem(itemID) } }.disabled(!QueuePolicy.pendingVerification(item.status) && (m.running || m.busy)) }
                     Spacer(); Button("Remove",role:.destructive) { delayFocused = false; m.editingQueueDelay = false; m.removeQueueItem(itemID) }.disabled(m.running || m.busy)
                 }.font(.caption).buttonStyle(.borderless)
             }.padding(.vertical,2)
@@ -441,7 +441,6 @@ extension SettingsView {
             NavigationLink { LFGView() } label: { Label("Looking for Group",systemImage:"person.3") }
             NavigationLink { IdentityLookupView() } label: { Label("XUID / Gamertag lookup",systemImage:"person.text.rectangle") }
             NavigationLink { StoreConverterView() } label: { Label("Store ID converter",systemImage:"arrow.left.arrow.right") }
-            NavigationLink { SocialCleanupView() } label: { Label("Friends and followers",systemImage:"person.2") }
             NavigationLink { TitleListExtractorView() } label: { Label("Title ID list",systemImage:"list.number") }
         }
     }

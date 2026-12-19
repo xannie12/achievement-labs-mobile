@@ -9,7 +9,7 @@ final class QueueVerificationTests: XCTestCase {
  func testIncompleteAndMissingAreBounded() async throws {
   var reads=0
   let result=try await QueueVerification.verify(read:{reads += 1;return UnlockVerificationSnapshot(achieved:false,progress:"69/25")},sleep:{_ in})
-  XCTAssertFalse(result.achieved);XCTAssertEqual(reads,5)
+  XCTAssertFalse(result.achieved);XCTAssertEqual(reads,3)
   let missing=try await QueueVerification.verify(read:{nil},sleep:{_ in});XCTAssertFalse(missing.achieved)
  }
  func testAcceptedQueueCodableKeepsVerificationCheckpoint() throws {

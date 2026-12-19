@@ -55,7 +55,7 @@ public struct FollowProfile: Equatable {
 /// limit is a burst of 10 with a sustain of 30, so chunks are small
 /// and spaced.
 public struct SocialCleanup {
-    public static let pageSize = 100
+    public static let pageSize = 1000
     private let service: XboxService
     public init(service: XboxService = XboxService()) { self.service = service }
 
@@ -68,7 +68,7 @@ public struct SocialCleanup {
     /// Total-count field names seen across peoplehub-style responses.
     /// Checked in order; absent means unknown, never guessed.
     static func totalCount(in root: [String: Any]) -> Int? {
-        for key in ["totalCount", "totalPeopleCount", "peopleCount", "totalItems", "count"] {
+        for key in ["totalPeople", "totalCount", "totalPeopleCount", "peopleCount", "totalItems", "count"] {
             if let n = root[key] as? NSNumber { return n.intValue }
             if let s = root[key] as? String, let n = Int(s) { return n }
         }
@@ -98,9 +98,12 @@ public struct SocialCleanup {
     /// One page of a list. Friends/following share the social collection,
     /// so a page can filter down to fewer rows than pageSize.
     public func page(of list: SocialList, skip: Int, account: Account) async throws -> SocialPage {
-        let url = "\(baseURL(list))?maxItems=\(Self.pageSize)&skipItems=\(max(0, skip))"
+        let token = UserDefaults.standard.string(forKey: "gslSocialToken-\(list.rawValue)") ?? ""
+        let url = "\(baseURL(list))?maxItems=\(Self.pageSize)&startIndex=\(max(0, skip))&skipItems=\(max(0, skip))" + (skip > 0 && !token.isEmpty ? "&continuationToken=\(token.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? token)" : "")
         let root = try JSON.object(try await service.toolRequest(url, account: account))
         let entries = root["people"] as? [[String: Any]] ?? []
+        UserDefaults.standard.set("peoplehub keys: \(root.keys.sorted().joined(separator: ",")) summary: \(String(describing: root["recommendationSummary"])) first: \(entries.first?["xuid"] ?? "none") last: \(entries.last?["xuid"] ?? "none")", forKey: "gslSocialKeys")
+        if let next = root["continuationToken"] as? String { UserDefaults.standard.set(next, forKey: "gslSocialToken-\(list.rawValue)") }
         return SocialPage(
             people: entries.compactMap { Self.person(from: $0, list: list) },
             total: Self.totalCount(in: root),
@@ -114,6 +117,9 @@ public struct SocialCleanup {
     /// follower-scale. If followers has no total field, the first-page
     /// count is returned rather than paging a huge list.
     public func count(of list: SocialList, account: Account) async throws -> Int {
+        if list == .followers {
+            if let root = try? JSON.object(try await service.toolRequest("https://peoplehub.xboxlive.com/users/me/people/xuids(\(account.xuid))/decoration/detail,preferredColor,presenceDetail", account: account, version: "5")), let n = Self.followProfile(from: root, xuid: account.xuid, gamertag: account.gamertag, isFollowing: false).followers { return n }
+        }
         let first = try await page(of: list, skip: 0, account: account)
         if list == .followers, let total = first.total { return total }
         var seen = Set(first.people.map(\.xuid))

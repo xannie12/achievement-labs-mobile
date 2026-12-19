@@ -2,10 +2,10 @@ import XCTest
 @testable import LabsMobileCore
 final class TransportTests: XCTestCase {
     func testLocaleDelayInputValidatesEntireValue() {
-        XCTAssertEqual(QueueDelayInput.seconds("1.5",locale:Locale(identifier:"en_US")),90)
-        XCTAssertEqual(QueueDelayInput.seconds("1,5",locale:Locale(identifier:"fr_FR")),90)
-        for value in ["1x","NaN","-1","1.2.3","525601",""] { XCTAssertNil(QueueDelayInput.seconds(value,locale:Locale(identifier:"en_US"))) }
-        XCTAssertEqual(QueueDelayInput.seconds("0"),0)
+        XCTAssertEqual(QueueDelayInput.seconds("90",locale:Locale(identifier:"en_US")),90)
+        XCTAssertEqual(QueueDelayInput.seconds("90,0",locale:Locale(identifier:"fr_FR")),90)
+        for value in ["1x","NaN","-1","1.2.3","31536001","29",""] { XCTAssertNil(QueueDelayInput.seconds(value,locale:Locale(identifier:"en_US"))) }
+        XCTAssertEqual(QueueDelayInput.seconds("30"),30)
     }
     func testTLSDiagnosticsExcludeSecretsAndFullRequest() {
         let error = NSError(domain:NSURLErrorDomain,code:-1200,userInfo:[NSLocalizedDescriptionKey:"secret authorization", "_kCFStreamErrorCodeKey":-9806,NSURLErrorFailingURLErrorKey:URL(string:"https://example.invalid/?token=secret")!])

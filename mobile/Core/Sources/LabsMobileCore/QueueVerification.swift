@@ -8,9 +8,9 @@ public struct UnlockVerificationSnapshot: Equatable {
 public enum QueueVerification {
     public static func verify(read: () async throws -> UnlockVerificationSnapshot?,
                               sleep: (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds:$0) }) async throws -> UnlockVerificationSnapshot {
-        let deadline = Date().addingTimeInterval(45)
+        let deadline = Date().addingTimeInterval(10)
         var last = UnlockVerificationSnapshot(achieved:false,progress:"Xbox progress unavailable")
-        for seconds in [0,2,4,8,12] {
+        for seconds in [0,2,4] {
             try Task.checkCancellation()
             if Date() >= deadline { break }
             if seconds > 0 { try await sleep(UInt64(seconds)*1_000_000_000) }

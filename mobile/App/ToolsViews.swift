@@ -355,6 +355,7 @@ struct SocialCleanupView: View {
             if !status.isEmpty { Section { Text(status).font(.caption).foregroundStyle(.secondary) } }
             if m.account == nil { Section { Text("Sign in first.").font(.caption).foregroundStyle(.secondary) } }
         }.navigationTitle("Friends and followers").navigationBarTitleDisplayMode(.inline).labsPage()
+        .task { if counts.isEmpty && m.account != nil { working = true; var loaded: [SocialList: Int] = [:]; for list in SocialList.allCases { if let count = await m.runTool({ account, api in try await SocialCleanup(service: api).count(of: list, account: account) }) { loaded[list] = count } }; counts = loaded; working = false } }
         .confirmationDialog("Clear this list?", isPresented: Binding(get: { pendingClear != nil }, set: { if !$0 { pendingClear = nil } }), titleVisibility: .visible) {
             Button("Remove all \(pendingClear?.rawValue ?? "")", role: .destructive) {
                 guard let list = pendingClear else { return }

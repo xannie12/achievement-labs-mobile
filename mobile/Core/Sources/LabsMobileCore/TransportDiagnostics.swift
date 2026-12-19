@@ -27,7 +27,7 @@ public enum QueueDelayInput {
         let raw = input.trimmingCharacters(in:.whitespacesAndNewlines)
         let separator = locale.decimalSeparator ?? "."
         let value = separator == "." ? raw : raw.replacingOccurrences(of:separator,with:".")
-        guard !value.isEmpty, value.unicodeScalars.allSatisfy({ CharacterSet(charactersIn:"0123456789.").contains($0) }), value.filter({ $0 == "." }).count <= 1, let minutes = Double(value), minutes.isFinite, minutes >= 0, minutes <= 525_600 else { return nil }
-        return minutes * 60
+        guard !value.isEmpty, value.unicodeScalars.allSatisfy({ CharacterSet(charactersIn:"0123456789.").contains($0) }), value.filter({ $0 == "." }).count <= 1, let seconds = Double(value), seconds.isFinite, seconds >= 30, seconds <= 31_536_000 else { return nil }
+        return seconds
     }
 }
